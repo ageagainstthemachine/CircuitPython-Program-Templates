@@ -105,10 +105,16 @@ jobs:
         run: python tools/build_release.py
       - name: Run the checks with the libraries from the download
         run: |
-          python -m zipfile -e dist/Async-WiFi-NTP-DST-Template-*.zip "$RUNNER_TEMP/drive"
-          export MICROPYPATH="tests:$RUNNER_TEMP/drive/lib"
-          ~/circuitpython-unix/micropython -c "import adafruit_ntp, adafruit_ticks, asyncio, usyslog"
-          ~/circuitpython-unix/micropython tests/portable_checks.py
+          for zip in dist/*.zip; do
+            echo "$zip"
+            drive="$RUNNER_TEMP/$(basename "$zip" .zip)"
+            python -m zipfile -e "$zip" "$drive"
+            export MICROPYPATH="tests:$drive/lib"
+            for library in $(grep -v "^#" "$(basename "$zip" | sed "s/-Template-.*/-Template/")/libraries.txt"); do
+              ~/circuitpython-unix/micropython -c "import $library"
+            done
+            ~/circuitpython-unix/micropython tests/portable_checks.py
+          done
       - name: Read the settings files
         run: ~/circuitpython-unix/micropython tests/cp_settings.py ./*-Template/settings.toml
 

@@ -1,3 +1,4 @@
+import ast
 import calendar
 import functools
 import re
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import portable_checks
 import pytest
-from fakes import FakeTime, Template
+from fakes import BASIC_TEMPLATE, WIFI_TEMPLATE, FakeTime, Template
 
 ROOT = Path(__file__).parent.parent
 TEMPLATES = sorted(ROOT.glob("*-Template"))
@@ -117,6 +118,22 @@ def test_versions_match():
     )
     for template in TEMPLATES:
         assert f'\n__version__ = "{version}"' in (template / "code.py").read_text("utf-8")
+
+
+def test_shared_code_is_the_same():
+    """Both templates contain these. A fix in one must also be made in the other."""
+
+    def functions(folder):
+        code = (ROOT / folder / "code.py").read_text("utf-8")
+        return {
+            node.name: ast.unparse(node) for node in ast.parse(code).body if hasattr(node, "name")
+        }
+
+    basic, wifi = functions(BASIC_TEMPLATE), functions(WIFI_TEMPLATE)
+    shared = set(basic) & set(wifi) - {"Config", "structured_log", "dummy_task", "main"}
+    assert shared >= {"get_text", "get_flag", "get_number", "monitor_memory", "keep_running"}
+    for name in shared:
+        assert basic[name] == wifi[name], name
 
 
 def test_every_setting_is_documented():

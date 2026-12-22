@@ -1,0 +1,7 @@
+# --------------------------------------------------
+# Basic Template Program - settings.toml
+# --------------------------------------------------
+
+CONSOLE_LOG_ENABLED = "TRUE"        # Enable or disable console logging
+MEMORY_MONITORING = "FALSE"         # Enable or disable memory monitoring
+DUMMY_INTERVAL = "10"               # Seconds between messages of the example task

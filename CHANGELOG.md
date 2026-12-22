@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- `Async-Basic-Template`, a smaller template for boards without Wi-Fi.
 - Daylight saving time rules that work every year, such as `DST_START = "last Sunday of March 02:00"`.
 - An optional watchdog that resets the board if the program gets stuck. Off by default, and not yet tested on a physical board.
 - `DEVICE_HOSTNAME` is also the device's name on the network.

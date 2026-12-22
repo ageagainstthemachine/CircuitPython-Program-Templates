@@ -7,7 +7,7 @@ CI runs this file directly in CircuitPython; see .github/workflows/ci.yml.
 import asyncio
 import sys
 
-from fakes import Module, Template
+from fakes import BASIC_TEMPLATE, Module, Template
 
 WIFI = {
     "WIFI_ENABLED": "TRUE",
@@ -409,6 +409,33 @@ def check_watchdog_that_cannot_start():
     template.names["microcontroller"] = Module(watchdog=None)
     assert template.run(template.watchdog_task) == []
     assert "Watchdog: Cannot start" in template.board.printed[0]
+
+
+def check_basic_template_runs():
+    template = Template(BASIC_TEMPLATE, CONSOLE_LOG_ENABLED="TRUE", DUMMY_INTERVAL="3")
+    assert template.run(template.dummy_task, sleeps=2) == [3, 3]
+    assert template.board.printed == ["Hello from dummy_task!"] * 2
+    run_main(template)
+    assert len(template.board.printed) > 5
+
+
+def check_basic_template_restarts_a_failed_task():
+    template = Template(BASIC_TEMPLATE, CONSOLE_LOG_ENABLED="TRUE")
+    shown = []
+
+    async def fails():
+        raise KeyError("oops")
+
+    template.names["traceback"] = Module(print_exception=shown.append)
+    template.names["dummy_task"] = fails
+    run_main(template)
+    assert len(shown) > 5 and "restarting" in template.board.printed[0]
+
+
+def check_basic_template_needs_no_other_libraries():
+    template = Template(BASIC_TEMPLATE)
+    for name in ("wifi", "socketpool", "adafruit_ntp", "usyslog", "rtc", "microcontroller"):
+        assert name not in template.names, name
 
 
 CHECKS = [(name, item) for name, item in sorted(globals().items()) if name.startswith("check_")]

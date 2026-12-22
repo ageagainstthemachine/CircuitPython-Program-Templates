@@ -8,7 +8,8 @@ import asyncio  # noqa: F401  Load it before the fakes replace modules it uses, 
 import sys
 from collections import namedtuple
 
-TEMPLATE = "Async-WiFi-NTP-DST-Template/code.py"
+WIFI_TEMPLATE = "Async-WiFi-NTP-DST-Template"
+BASIC_TEMPLATE = "Async-Basic-Template"
 
 struct_time = namedtuple(
     "struct_time",
@@ -195,10 +196,10 @@ class Board:
 class Template:
     """The template's code.py, loaded without starting its event loop."""
 
-    def __init__(self, name="template", **settings):
+    def __init__(self, folder=WIFI_TEMPLATE, **settings):
         self.board = Board(settings)
-        self.names = {"__name__": name, "print": self._print}
-        with open(TEMPLATE) as file:
+        self.names = {"__name__": "template", "print": self._print}
+        with open(folder + "/code.py") as file:
             source = file.read()
         fakes = self.board.modules()
         real = {module: sys.modules.get(module) for module in fakes}

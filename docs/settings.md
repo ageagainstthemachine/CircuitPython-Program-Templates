@@ -1,5 +1,7 @@
 # Settings
 
+These are the settings of [Async-WiFi-NTP-DST-Template](../Async-WiFi-NTP-DST-Template). The [basic template](#basic-template) has only a few.
+
 The template reads its settings from `settings.toml` on the `CIRCUITPY` drive when it starts. After a change, press Ctrl+D in the serial console to restart the program.
 
 - On/off settings accept `TRUE` or `FALSE` (also `1`/`0`, `yes`/`no` and `on`/`off`), in upper or lower case.
@@ -116,3 +118,11 @@ This is for devices that run unattended. If a task never lets the others run, fo
   if supervisor.runtime.safe_mode_reason == supervisor.SafeModeReason.WATCHDOG:
       microcontroller.reset()
   ```
+
+## Basic template
+
+[Async-Basic-Template](../Async-Basic-Template) has `CONSOLE_LOG_ENABLED` and `MEMORY_MONITORING`, which work as described above, and one more as an example:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `DUMMY_INTERVAL` | `10` | Seconds between messages of the example task. |

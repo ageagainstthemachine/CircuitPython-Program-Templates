@@ -2,6 +2,8 @@
 
 A task is an `async` function that does one job, usually in an endless loop. The template's `dummy_task()` is an example to replace.
 
+This works the same in both templates, except for the sections on time and the network. To add Wi-Fi later, move your tasks to the Wi-Fi template. They work there without changes.
+
 ## Example: blink the LED
 
 1. Add the imports near the top of `code.py`:

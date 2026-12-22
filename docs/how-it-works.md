@@ -1,5 +1,7 @@
 # How it works
 
+This describes the Wi-Fi template. The [basic template](../Async-Basic-Template/code.py) works the same way, without Wi-Fi, time, syslog and the watchdog.
+
 Everything is in one file, [`code.py`](../Async-WiFi-NTP-DST-Template/code.py), so that it is easy to copy and change. From top to bottom:
 
 | Part | What it does |
