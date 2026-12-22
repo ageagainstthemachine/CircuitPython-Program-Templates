@@ -26,7 +26,7 @@ class Config:
     The Config class reads environment variables from settings.toml and stores them
     as class attributes for easy access throughout the program.
     """
-    
+
     # Network & Logging Flags (convert strings to booleans)
     WIFI_ENABLED = os.getenv("WIFI_ENABLED", "false").lower() == "true" # Enable or disable Wi-Fi (disabled by default if unset)
     NTP_ENABLED = os.getenv("NTP_ENABLED", "false").lower() == "true" # Enable or disable NTP support (disabled by default if unset)
@@ -63,7 +63,7 @@ class Config:
 ################################################################################
 
 # Global variable for a syslog client (if syslog is enabled and configured)
-syslog_client = None  
+syslog_client = None
 
 def structured_log(message, level=6, tag=None):
     """
@@ -73,7 +73,7 @@ def structured_log(message, level=6, tag=None):
     # Log to console if enabled.
     if Config.CONSOLE_LOG_ENABLED:
         print(message)
-    
+
     # If a syslog client is available, try to send the message.
     if syslog_client:
         try:
@@ -161,7 +161,7 @@ else:
 ################################################################################
 
 # Global flag to track if time synchronization was successful
-time_synced = False  
+time_synced = False
 
 # Check if DST adjustments are enabled in the configuration
 if Config.DST_ENABLED:
@@ -389,8 +389,10 @@ async def main():
     else:
         structured_log("No tasks to run. Exiting...", tag="main_error")
 
-# Start the asyncio event loop & catch any exceptions
-try:
-    asyncio.run(main())
-except Exception as e:
-    structured_log("Fatal error in asyncio loop: " + str(e), tag="main_error")
+# Start the asyncio event loop & catch any exceptions. CircuitPython runs code.py as
+# "__main__"; the check lets the tests load this file without starting it.
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except Exception as e:
+        structured_log("Fatal error in asyncio loop: " + str(e), tag="main_error")
