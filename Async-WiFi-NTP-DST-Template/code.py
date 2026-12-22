@@ -72,18 +72,41 @@ def get_number(name, default, minimum=None, maximum=None, whole=True):
         return default
     return value
 
+NTH = ("first", "second", "third", "fourth", "last")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+MONTHS = ("january", "february", "march", "april", "may", "june", "july",
+          "august", "september", "october", "november", "december")
+
+def parse_date(text):
+    """
+    Understands "last Sunday of March 02:00" and "03-29 02:00". Returns a tuple:
+    (month, day, hour, minute), where day is either a number or a tuple for a weekday,
+    such as ("last", 6). Raises ValueError for anything else.
+    """
+    words = text.lower().split()
+    hour, minute = [int(part) for part in words[-1].split(":")]
+    if len(words) == 5 and words[2] == "of":
+        if words[0] not in NTH:
+            raise ValueError
+        month = MONTHS.index(words[3]) + 1
+        day = (words[0], WEEKDAYS.index(words[1]))
+    elif len(words) == 2:
+        month, day = [int(part) for part in words[0].split("-")]
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            raise ValueError
+    else:
+        raise ValueError
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError
+    return (month, day, hour, minute)
+
 def get_date(name, default):
-    """Returns a "MM-DD HH:MM" setting as a tuple: (month, day, hour, minute)."""
-    for text in (get_text(name, default), default):
-        try:
-            month_day, hour_minute = text.strip().split(" ")
-            month, day = [int(part) for part in month_day.split("-")]
-            hour, minute = [int(part) for part in hour_minute.split(":")]
-            if 1 <= month <= 12 and 1 <= day <= 31 and 0 <= hour <= 23 and 0 <= minute <= 59:
-                return (month, day, hour, minute)
-        except ValueError:
-            pass
-        setting_warning(name, "should look like " + repr(default), default)
+    """Returns a setting as a date that repeats every year. See parse_date()."""
+    try:
+        return parse_date(get_text(name, default))
+    except (ValueError, IndexError):
+        setting_warning(name, "is not a valid date", default)
+        return parse_date(default)
 
 ################################################################################
 #  Configuration Class
@@ -119,13 +142,13 @@ class Config:
 
     # DST (Daylight Saving Time) Configuration: Controls how DST adjustments are applied
     DST_ENABLED = get_flag("DST_ENABLED")
-    DST_MODE = get_text("DST_MODE", "dynamic").strip().lower() # "dynamic" uses computed boundaries (US); "static" uses provided dates (non-US)
+    DST_MODE = get_text("DST_MODE", "dynamic").strip().lower() # "dynamic" uses the US rules; "static" uses DST_START and DST_END (non-US)
     if DST_MODE not in ("dynamic", "static"):
         setting_warning("DST_MODE", "should be dynamic or static", "dynamic")
         DST_MODE = "dynamic"
     DST_OFFSET = get_number("DST_OFFSET", 1, -24, 24, whole=False) # Additional offset during DST (typically +1 hour)
-    DST_START = get_date("DST_START", "03-14 02:00") # Static DST start time (used if DST_MODE is "static")
-    DST_END = get_date("DST_END", "11-07 02:00") # Static DST end time (used if DST_MODE is "static")
+    DST_START = get_date("DST_START", "03-14 02:00") # When DST starts (used if DST_MODE is "static")
+    DST_END = get_date("DST_END", "11-07 02:00") # When DST ends (used if DST_MODE is "static")
 
 ################################################################################
 #  Logging & Memory Monitoring Setup
@@ -250,34 +273,37 @@ else:
 #  Conditional NTP Setup with Hybrid DST (US & Non-US) and Configurable Server
 ################################################################################
 
-def nth_weekday(year, month, weekday_target, n):
+def date_in_year(year, date):
     """
-    Computes the day number (date) of the nth occurrence of a specified weekday in a month.
-    For example, to find the second Sunday in March (weekday_target=6, n=2).
-    Weekdays run from 0 (Monday) to 6 (Sunday).
+    Returns when a date from parse_date() falls in the given year, in seconds.
+    For example, "last Sunday of March 02:00" in 2026 is 29 March at 2:00.
     """
-    first = time.localtime(time.mktime((year, month, 1, 0, 0, 0, 0, 0, -1))).tm_wday
-    return 1 + (weekday_target - first) % 7 + 7 * (n - 1)
+    month, day, hour, minute = date
+    if isinstance(day, tuple):
+        nth, weekday = day
+        first = time.localtime(time.mktime((year, month, 1, 0, 0, 0, 0, 0, -1))).tm_wday
+        day = 1 + (weekday - first) % 7 + 7 * NTH.index(nth) # "last" gives the fifth one
+        if time.localtime(time.mktime((year, month, day, 0, 0, 0, 0, 0, -1))).tm_mon != month:
+            day -= 7 # This month has only four, so the fourth is the last
+    return time.mktime((year, month, day, hour, minute, 0, 0, 0, -1))
+
+# DST rules of the United States and most of Canada, used in "dynamic" mode
+US_DST_START = parse_date("second Sunday of March 02:00")
+US_DST_END = parse_date("first Sunday of November 02:00")
 
 def get_dst_bounds(year):
     """
     Returns when DST starts and ends in the given year, in seconds of local standard time.
 
-    In "dynamic" mode these follow the U.S. rules:
-      - DST starts on the second Sunday in March at 2:00 AM.
-      - DST ends on the first Sunday in November at 2:00 AM.
-    In "static" mode they come from DST_START and DST_END.
+    In "dynamic" mode these follow the U.S. rules. In "static" mode they come from
+    DST_START and DST_END.
     """
     if Config.DST_MODE == "dynamic":
-        start = (3, nth_weekday(year, 3, 6, 2), 2, 0)
-        end = (11, nth_weekday(year, 11, 6, 1), 2, 0)
+        start, end = US_DST_START, US_DST_END
     else:
-        start = Config.DST_START
-        end = Config.DST_END
-    start_seconds = time.mktime((year,) + start + (0, 0, 0, -1))
-    end_seconds = time.mktime((year,) + end + (0, 0, 0, -1))
+        start, end = Config.DST_START, Config.DST_END
     # Clocks show daylight time when DST ends, so convert that moment to standard time
-    return start_seconds, end_seconds - int(Config.DST_OFFSET * 3600)
+    return date_in_year(year, start), date_in_year(year, end) - int(Config.DST_OFFSET * 3600)
 
 def is_dst(standard):
     """

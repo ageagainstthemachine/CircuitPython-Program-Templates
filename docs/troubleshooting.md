@@ -25,7 +25,7 @@ Check that `CONSOLE_LOG_ENABLED` is `"TRUE"` in the `settings.toml` on the board
 ## The time is wrong
 
 - **By a whole number of hours:** check `NTP_OFFSET`. It must be your *standard* time, without daylight saving time.
-- **By one hour, for part of the year:** check the [daylight saving time settings](settings.md#daylight-saving-time). Static dates usually need updating every year.
+- **By one hour, for part of the year:** check the [daylight saving time settings](settings.md#daylight-saving-time). Fixed dates usually need updating every year. Rules such as `last Sunday of March 02:00` do not.
 - **The year is 2000:** the clock has not been set yet. Look for an NTP message on the console.
 
 ## Syslog messages do not arrive
