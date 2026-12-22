@@ -4,6 +4,12 @@
 
 ### Added
 - Daylight saving time rules that work every year, such as `DST_START = "last Sunday of March 02:00"`.
+- An optional watchdog that resets the board if the program gets stuck. Off by default, and not yet tested on a physical board.
+- `DEVICE_HOSTNAME` is also the device's name on the network.
+- `CIRCUITPY_WIFI_SSID` and `CIRCUITPY_WIFI_PASSWORD` are used when `SSID` is blank.
+
+### Changed
+- While Wi-Fi stays unavailable, the time between attempts grows from 10 seconds to 5 minutes, so other tasks are interrupted less often.
 
 ## 1.0.0 - 2026-12-22
 

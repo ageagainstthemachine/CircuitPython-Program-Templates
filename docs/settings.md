@@ -15,7 +15,9 @@ The "Default" column is the value used when a setting is missing. The `settings.
 | `WIFI_ENABLED` | `FALSE` | Connect to Wi-Fi. NTP and syslog need this. |
 | `SSID` | blank | Network name. |
 | `PSK` | blank | Network password, at least 8 characters. Leave blank for an open network. |
-| `DEVICE_HOSTNAME` | blank | This device's name in syslog messages. |
+| `DEVICE_HOSTNAME` | blank | This device's name on the network and in syslog messages. Use only letters, digits and dashes. |
+
+If you use CircuitPython's web workflow, `CIRCUITPY_WIFI_SSID` and `CIRCUITPY_WIFI_PASSWORD` are already set. Leave `SSID` blank to use those.
 
 ## Time
 
@@ -89,3 +91,28 @@ In the southern hemisphere, the start is later in the year than the end. Governm
 | `SYSLOG_TIMESTAMP_ENABLED` | `TRUE` | Add the time to syslog messages. When NTP is on, it is left out until the clock has been set. |
 
 Syslog messages are sent unencrypted, so anyone on the network can read them.
+
+## Watchdog
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `WATCHDOG_ENABLED` | `FALSE` | Reset the board if the program gets stuck. |
+| `WATCHDOG_TIMEOUT` | `8` | Seconds before the reset. At most 8 on Raspberry Pi Pico boards. |
+
+This is for devices that run unattended. If a task never lets the others run, for example in a loop without `await`, the board resets and starts again.
+
+> [!IMPORTANT]
+> The watchdog has only been tested in simulation, not on a physical board. Try it on yours before relying on it.
+
+- Turn it on when your program is finished. While you are still changing it, a mistake could reset the board again and again. Pressing Ctrl+C in the serial console stops the program and the watchdog.
+- Every step between two `await`s must take less time than the timeout. If one takes longer, put it inside `with WatchdogPaused():`.
+- It is paused while connecting to Wi-Fi, fetching the time and looking up the syslog server, because these can take longer than 8 seconds. It cannot help if the board gets stuck there.
+- **ESP32 boards** start in safe mode after a watchdog reset and do not run `code.py`. To start the program again, add a file named `safemode.py` to `CIRCUITPY`:
+
+  ```python
+  import microcontroller
+  import supervisor
+
+  if supervisor.runtime.safe_mode_reason == supervisor.SafeModeReason.WATCHDOG:
+      microcontroller.reset()
+  ```

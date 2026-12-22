@@ -11,14 +11,14 @@ WIFI_ENABLED = "TRUE"           # Enable or disable Wi-Fi
 # -----------------------------
 # WiFi Configuration
 # -----------------------------
-SSID = "Your_SSID"              # SSID
+SSID = "Your_SSID"              # SSID (leave blank to use CIRCUITPY_WIFI_SSID and CIRCUITPY_WIFI_PASSWORD)
 PSK = "Your_PSK"                # PSK
 
 
 # -----------------------------
 # Network-Related Settings
 # -----------------------------
-DEVICE_HOSTNAME = "TEST"        # Device hostname (currently only used for syslog functionality, but possibly more in the future)
+DEVICE_HOSTNAME = "TEST"        # Device hostname, shown in syslog messages and by your router
 
 
 # -----------------------------
@@ -59,3 +59,10 @@ SYSLOG_PORT = "514"                 # Port for syslog
 # -----------------------------
 MEMORY_MONITORING = "FALSE"         # Enable or disable memory monitoring
 CONSOLE_LOG_ENABLED = "TRUE"        # Enable or disable console logging
+
+
+# -----------------------------
+# Watchdog
+# -----------------------------
+WATCHDOG_ENABLED = "FALSE"          # Reset the board if the program gets stuck (read docs/settings.md first)
+WATCHDOG_TIMEOUT = "8"              # Seconds before the reset (at most 8 on Raspberry Pi Pico boards)

@@ -19,6 +19,8 @@ Check that `CONSOLE_LOG_ENABLED` is `"TRUE"` in the `settings.toml` on the board
 | `NTP: Error syncing time` | The time server did not answer. It tries again after a minute. If it keeps failing, your network may block NTP (UDP port 123). Try your router's address as `NTP_SERVER`. |
 | `NTP: Skipped` or `Syslog: Skipped` | Turn on `WIFI_ENABLED`. For syslog, also set `SYSLOG_SERVER`. |
 | `settings.toml: ... using ...` | The named setting is not valid, so the default is used. See [Settings](settings.md). |
+| `Watchdog: Cannot start` | The board has no watchdog, or `WATCHDOG_TIMEOUT` is too long for it. |
+| `Wi-Fi: Cannot use DEVICE_HOSTNAME` | Use only letters, digits and dashes. |
 | `Task failed, restarting in 10 seconds` | The error above it shows the line in `code.py` that failed. |
 | `MemoryError` | See [Running out of memory](#running-out-of-memory). |
 
@@ -27,6 +29,14 @@ Check that `CONSOLE_LOG_ENABLED` is `"TRUE"` in the `settings.toml` on the board
 - **By a whole number of hours:** check `NTP_OFFSET`. It must be your *standard* time, without daylight saving time.
 - **By one hour, for part of the year:** check the [daylight saving time settings](settings.md#daylight-saving-time). Fixed dates usually need updating every year. Rules such as `last Sunday of March 02:00` do not.
 - **The year is 2000:** the clock has not been set yet. Look for an NTP message on the console.
+
+## The board keeps restarting
+
+If `WATCHDOG_ENABLED` is on, some part of the program takes longer than `WATCHDOG_TIMEOUT`. Press Ctrl+C in the serial console to stop the program, turn the watchdog off, and see [Watchdog](settings.md#watchdog).
+
+## The board does not reconnect right away
+
+After a long time without Wi-Fi it only tries every 5 minutes. Press Ctrl+D in the serial console, or reset the board, to try immediately.
 
 ## Syslog messages do not arrive
 

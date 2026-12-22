@@ -106,6 +106,7 @@ def test_settings_file_matches_the_code(template):
     settings = tomllib.loads((template / "settings.toml").read_text("utf-8"))
     code = (template / "code.py").read_text("utf-8")
     used = set(re.findall(r'(?:getenv|get_\w+)\("([A-Z_]+)"', code))
+    used = {name for name in used if not name.startswith("CIRCUITPY_")}  # CircuitPython's own
     assert used == set(settings)
 
 
