@@ -389,6 +389,10 @@ def check_watchdog_is_fed_and_pauses_for_slow_calls():
         assert template.board.watchdog.feeds > 5
         assert template.board.radio.attempts > 0
         assert template.time_synced is (error is None)
+        # Connecting and looking up the syslog server while the watchdog is running
+        template.board.radio.error = None
+        template.wifi_connect_sync()
+        assert template.syslog_client is not None
     # The simulation does notice a call that forgets to pause it.
     try:
         template.board.watchdog.blocked_for(8)
