@@ -17,6 +17,7 @@ import gc            # Garbage collection module (for memory monitoring)
 import asyncio       # Asynchronous programming library for tasks
 import rtc           # For the internal RTC
 import time          # Ensure time functions are available
+import traceback     # Shows where an error happened
 
 ################################################################################
 #  Reading Settings
@@ -104,7 +105,7 @@ class Config:
     PSK = get_text("PSK") # PSK (pre-shared key AKA password)
 
     # Syslog Configuration: Remote server details for syslog logging (if used) - Note: Only usyslog-circuitpython is currently supported by this framework
-    SYSLOG_SERVER = get_text("SYSLOG_SERVER") # Syslog server target (URL or IP)
+    SYSLOG_SERVER = get_text("SYSLOG_SERVER") # Syslog server target (hostname or IP)
     SYSLOG_PORT = get_number("SYSLOG_PORT", 514, 1, 65535) # Syslog server port
     SYSLOG_TIMESTAMP_ENABLED = get_flag("SYSLOG_TIMESTAMP_ENABLED", True) # Syslog timestamp enabled
 
@@ -114,7 +115,7 @@ class Config:
     NTP_RETRY_INTERVAL = get_number("NTP_RETRY_INTERVAL", 60, 1) # How long to wait after a failed sync (in seconds)
     NTP_SERVER = get_text("NTP_SERVER")  # NTP server address - if empty, the NTP library default is used
 
-    # DST (Daylight Savings Time) Configuration: Controls how DST adjustments are applied
+    # DST (Daylight Saving Time) Configuration: Controls how DST adjustments are applied
     DST_ENABLED = get_flag("DST_ENABLED")
     DST_MODE = get_text("DST_MODE", "dynamic").strip().lower() # "dynamic" uses computed boundaries (US); "static" uses provided dates (non-US)
     if DST_MODE not in ("dynamic", "static"):
@@ -128,10 +129,19 @@ class Config:
 #  Logging & Memory Monitoring Setup
 ################################################################################
 
-# Global variable for a syslog client (if syslog is enabled and configured)
+# Message severities, as defined by syslog
+LOG_ERROR = 3
+LOG_WARNING = 4
+LOG_INFO = 6
+LOG_DEBUG = 7
+
+# Global variable for a syslog client (set once Wi-Fi is up, if syslog is enabled)
 syslog_client = None
 
-def structured_log(message, level=6, tag=None):
+# Global flag to track if time synchronization was successful
+time_synced = False
+
+def structured_log(message, level=LOG_INFO, tag=None):
     """
     Logs a message to the console (if enabled via configuration) and optionally
     sends the message to a remote Syslog server if a syslog client is set up.
@@ -142,9 +152,11 @@ def structured_log(message, level=6, tag=None):
 
     # If a syslog client is available, try to send the message.
     if syslog_client:
+        # Until NTP has set the clock, leave out the timestamp. The server adds its own.
+        clock_is_set = time_synced or not Config.NTP_ENABLED
         try:
-            syslog_client.log(level, message, tag)
-        except RuntimeError:
+            syslog_client.log(level, message, tag, include_timestamp=Config.SYSLOG_TIMESTAMP_ENABLED and clock_is_set)
+        except (OSError, RuntimeError):
             pass  # Ignore errors due to transient network issues
 
 
@@ -162,7 +174,7 @@ def monitor_memory(mem_tag=""):
         used_pct = (100 * used_mem / total_mem) if total_mem > 0 else 0
 
         # Build a detailed memory usage log message
-        structured_log("[Memory] " + mem_tag + " - Free=" + str(free_mem) + " (" + "{:.2f}".format(free_pct) + "%), Used=" + str(used_mem) + " (" + "{:.2f}".format(used_pct) + "%), Total=" + str(total_mem), tag="memory_status")
+        structured_log("[Memory] " + mem_tag + " - Free=" + str(free_mem) + " (" + "{:.2f}".format(free_pct) + "%), Used=" + str(used_mem) + " (" + "{:.2f}".format(used_pct) + "%), Total=" + str(total_mem), level=LOG_DEBUG, tag="memory_status")
 
 ################################################################################
 #  Conditional Wi-Fi Setup
@@ -175,31 +187,45 @@ if Config.WIFI_ENABLED:
     # Create a socket pool using the current Wi-Fi radio
     pool = socketpool.SocketPool(wifi.radio)
 
-    # Conditionally import and initialize usyslog client
+    # Conditionally import the syslog library
     if Config.SYSLOG_SERVER_ENABLED:
         import usyslog
 
-        # Instantiate syslog client using socketpool and Config values
-        syslog_client = usyslog.UDPClient(
-            pool=pool, # Use the previously-created pool
-            ip=Config.SYSLOG_SERVER, # Desired server (set in settings.toml file)
-            port=Config.SYSLOG_PORT, # Desired port (set in settings.toml file)
-            tag=None,  # Tag for better RFC compliance where the default tag is None, but can be overridden in each log call
-            hostname=Config.DEVICE_HOSTNAME if Config.DEVICE_HOSTNAME else None, # Hostname for better RFC compliance (set in settings.toml if desired)
-            include_timestamp=Config.SYSLOG_TIMESTAMP_ENABLED # Timestamp enable/disable for better RFC compliance (set in settings.toml if desired)
-        )
+    def syslog_connect():
+        """
+        Creates the syslog client, if enabled and not done yet. This needs a Wi-Fi
+        connection, because SYSLOG_SERVER may be a name that has to be looked up.
+        """
+        global syslog_client
+        if syslog_client or not Config.SYSLOG_SERVER_ENABLED or not Config.SYSLOG_SERVER:
+            return
+        try:
+            syslog_client = usyslog.UDPClient(
+                pool=pool, # Use the previously-created pool
+                ip=Config.SYSLOG_SERVER, # Desired server (set in settings.toml file)
+                port=Config.SYSLOG_PORT, # Desired port (set in settings.toml file)
+                tag=None,  # Tag for better RFC compliance where the default tag is None, but can be overridden in each log call
+                hostname=Config.DEVICE_HOSTNAME if Config.DEVICE_HOSTNAME else None, # Hostname for better RFC compliance (set in settings.toml if desired)
+                include_timestamp=Config.SYSLOG_TIMESTAMP_ENABLED # Timestamp enable/disable for better RFC compliance (set in settings.toml if desired)
+            )
+        except (OSError, RuntimeError) as e:
+            structured_log("Syslog: Cannot reach " + Config.SYSLOG_SERVER + ": " + str(e), level=LOG_WARNING, tag="syslog")
 
     def wifi_connect_sync():
         """
-        Attempts to connect to the Wi-Fi network using credentials provided in Config.
-        This is a one-time synchronous attempt.
+        Attempts once to connect to the Wi-Fi network using credentials provided in Config.
+        Other tasks have to wait during the attempt, which can take several seconds.
         """
-        if not wifi.radio.connected:
-            try:
-                wifi.radio.connect(Config.SSID, Config.PSK)
-                structured_log("Wi-Fi connected: " + str(wifi.radio.ipv4_address), tag="wifi_connect")
-            except ConnectionError as e:
-                structured_log("Wi-Fi connection failed: " + str(e), tag="wifi_connect")
+        if wifi.radio.connected:
+            syslog_connect() # Try again if it failed before
+            return
+        try:
+            wifi.radio.connect(Config.SSID, Config.PSK)
+            syslog_connect()
+            structured_log("Wi-Fi connected: " + str(wifi.radio.ipv4_address), tag="wifi_connect")
+        except Exception as e:
+            # ConnectionError if the network is unavailable, ValueError if the SSID or PSK is not valid
+            structured_log("Wi-Fi connection failed: " + str(e), level=LOG_WARNING, tag="wifi_connect")
 
     async def wifi_connect_task():
         """
@@ -207,16 +233,12 @@ if Config.WIFI_ENABLED:
         If the device becomes disconnected, it attempts to reconnect every 10 seconds.
         """
         while True:
-            if not wifi.radio.connected:
-                try:
-                    wifi.radio.connect(Config.SSID, Config.PSK)
-                    structured_log("Wi-Fi reconnected: " + str(wifi.radio.ipv4_address), tag="wifi_connect")
-                except ConnectionError as e:
-                    structured_log("Wi-Fi reconnection failed: " + str(e), tag="wifi_connect")
-                    monitor_memory("During Wi-Fi reconnect")
-                    await asyncio.sleep(10)  # Wait 10 seconds before trying again
-            else:
+            wifi_connect_sync()
+            if wifi.radio.connected:
                 await asyncio.sleep(60)  # Check connectivity every 60 seconds
+            else:
+                monitor_memory("During Wi-Fi reconnect")
+                await asyncio.sleep(10)  # Wait 10 seconds before trying again
 else:
     # Define empty functions if Wi-Fi is disabled in the configuration
     def wifi_connect_sync(): pass
@@ -225,9 +247,6 @@ else:
 ################################################################################
 #  Conditional NTP Setup with Hybrid DST (US & Non-US) and Configurable Server
 ################################################################################
-
-# Global flag to track if time synchronization was successful
-time_synced = False
 
 def nth_weekday(year, month, weekday_target, n):
     """
@@ -305,7 +324,7 @@ if Config.NTP_ENABLED and Config.WIFI_ENABLED:
             structured_log("NTP: Client initialized.", tag="ntp_sync")
         except Exception as e:
             # Log any errors that occur during NTP client creation
-            structured_log("NTP: Error creating client: " + str(e), tag="ntp_sync")
+            structured_log("NTP: Error creating client: " + str(e), level=LOG_ERROR, tag="ntp_sync")
             return
 
         r = rtc.RTC()  # Prepare an RTC object for setting system time
@@ -341,7 +360,7 @@ if Config.NTP_ENABLED and Config.WIFI_ENABLED:
 
             except Exception as e:
                 # Log any errors encountered during time synchronization
-                structured_log("NTP: Error syncing time: " + str(e), tag="ntp_sync")
+                structured_log("NTP: Error syncing time: " + str(e), level=LOG_WARNING, tag="ntp_sync")
 
             # Monitor and log memory usage after each sync attempt
             monitor_memory("After NTP sync")
@@ -349,7 +368,7 @@ if Config.NTP_ENABLED and Config.WIFI_ENABLED:
             await asyncio.sleep(wait)
 else:
     if Config.NTP_ENABLED:
-        structured_log("NTP: Skipped, because it needs Wi-Fi and WIFI_ENABLED is off.", tag="ntp_sync")
+        structured_log("NTP: Skipped, because it needs Wi-Fi and WIFI_ENABLED is off.", level=LOG_WARNING, tag="ntp_sync")
 
     # Define a placeholder function if NTP is disabled
     async def ntp_time_sync_task():
@@ -374,35 +393,42 @@ async def dummy_task():
 #  main() - Gather & Run Tasks
 ################################################################################
 
+async def keep_running(task):
+    """
+    Runs a task, and starts it again after 10 seconds if it fails. Without this, an
+    error in one task would stop all of them.
+    """
+    while True:
+        try:
+            return await task()
+        except Exception as e:
+            traceback.print_exception(e) # Always shown, even if console logging is off
+            structured_log("Task failed, restarting in 10 seconds: " + repr(e), level=LOG_ERROR, tag="task_error")
+        await asyncio.sleep(10)
+
 async def main():
     """
     The main coroutine that sets up and runs all enabled tasks.
     It starts Wi-Fi, NTP, and the dummy task, then gathers them with asyncio.
     """
-    # Synchronously attempt Wi-Fi connection first
-    if Config.WIFI_ENABLED:
-        wifi_connect_sync()
+    if Config.SYSLOG_SERVER_ENABLED and not (Config.WIFI_ENABLED and Config.SYSLOG_SERVER):
+        structured_log("Syslog: Skipped, because it needs Wi-Fi and SYSLOG_SERVER.", level=LOG_WARNING, tag="syslog")
 
     tasks = []
 
-    # If Wi-Fi is enabled, add the asynchronous Wi-Fi monitoring task
+    # If Wi-Fi is enabled, add the task that connects and stays connected. It comes first,
+    # so that the first connection attempt is made before other tasks start.
     if Config.WIFI_ENABLED:
-        tasks.append(asyncio.create_task(wifi_connect_task()))
+        tasks.append(asyncio.create_task(keep_running(wifi_connect_task)))
     # If NTP is enabled, add the NTP synchronization task
     if Config.NTP_ENABLED:
-        tasks.append(asyncio.create_task(ntp_time_sync_task()))
+        tasks.append(asyncio.create_task(keep_running(ntp_time_sync_task)))
 
-    # Always add the dummy task
-    tasks.append(asyncio.create_task(dummy_task()))
+    # Always add the dummy task. Add your own tasks here in the same way.
+    tasks.append(asyncio.create_task(keep_running(dummy_task)))
 
-    if tasks:
-        try:
-            # Run all tasks concurrently
-            await asyncio.gather(*tasks)
-        except Exception as e:
-            structured_log("Main task error: " + str(e), tag="main_error")
-    else:
-        structured_log("No tasks to run. Exiting...", tag="main_error")
+    # Run all tasks concurrently
+    await asyncio.gather(*tasks)
 
 # Start the asyncio event loop & catch any exceptions. CircuitPython runs code.py as
 # "__main__"; the check lets the tests load this file without starting it.
@@ -410,4 +436,5 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except Exception as e:
-        structured_log("Fatal error in asyncio loop: " + str(e), tag="main_error")
+        structured_log("Fatal error in asyncio loop: " + repr(e), level=LOG_ERROR, tag="main_error")
+        raise # Shows where the error happened, even if console logging is off
