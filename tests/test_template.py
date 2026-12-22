@@ -33,11 +33,24 @@ def test_fake_clock_is_correct():
         assert fake.mktime(fake.localtime(seconds)) == seconds
 
 
+YEARS = range(2024, 2037)
+
+
+def rules(start, end, start_nth="last", end_nth="last"):
+    return {
+        "DST_MODE": "static",
+        "DST_START": f"{start_nth} Sunday of {start}",
+        "DST_END": f"{end_nth} Sunday of {end}",
+    }
+
+
 @pytest.mark.parametrize(
     "zone, years, settings",
     [
-        ("America/Los_Angeles", range(2024, 2037), {"NTP_OFFSET": "-8"}),
-        ("America/St_Johns", range(2024, 2037), {"NTP_OFFSET": "-3.5"}),
+        ("America/Los_Angeles", YEARS, {"NTP_OFFSET": "-8"}),
+        ("America/St_Johns", YEARS, {"NTP_OFFSET": "-3.5"}),
+        ("Europe/London", YEARS, {"NTP_OFFSET": "0", **rules("March 01:00", "October 02:00")}),
+        ("Europe/Berlin", YEARS, {"NTP_OFFSET": "1", **rules("March 02:00", "October 03:00")}),
         (
             "Europe/Berlin",
             [2026],
@@ -49,14 +62,22 @@ def test_fake_clock_is_correct():
             },
         ),
         (
+            "Australia/Sydney",
+            YEARS,
+            {"NTP_OFFSET": "10", **rules("October 02:00", "April 03:00", "first", "first")},
+        ),
+        (
+            "Pacific/Auckland",
+            YEARS,
+            {"NTP_OFFSET": "12", **rules("September 02:00", "April 03:00", "last", "first")},
+        ),
+        (
             "Australia/Lord_Howe",  # DST adds only half an hour
-            [2026],
+            YEARS,
             {
                 "NTP_OFFSET": "10.5",
                 "DST_OFFSET": "0.5",
-                "DST_MODE": "static",
-                "DST_START": "10-04 02:00",
-                "DST_END": "04-05 02:00",
+                **rules("October 02:00", "April 02:00", "first", "first"),
             },
         ),
     ],
@@ -69,7 +90,7 @@ def test_offsets_match_the_time_zone_database(zone, years, settings):
     template.names["get_dst_bounds"] = functools.cache(template.get_dst_bounds)
     tz = ZoneInfo(zone)
     for year in years:
-        # Whole local years, because static dates are only right for their own year.
+        # Whole local years, because fixed dates are only right for their own year.
         first = int(datetime(year, 1, 1, tzinfo=tz).timestamp())
         last = int(datetime(year + 1, 1, 1, tzinfo=tz).timestamp())
         for utc in range(first, last, 1800):

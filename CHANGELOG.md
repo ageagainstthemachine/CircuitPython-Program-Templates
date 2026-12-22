@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Daylight saving time rules that work every year, such as `DST_START = "last Sunday of March 02:00"`.
+
 ## 1.0.0 - 2026-12-22
 
 ### Added

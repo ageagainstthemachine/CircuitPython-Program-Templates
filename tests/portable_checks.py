@@ -98,6 +98,36 @@ def check_clock_changes_on_time_between_syncs():
     assert template.board.sleeps == [1800, 3600]
 
 
+def check_weekday_rules():
+    template = Template()
+
+    def date(rule, year=2026):
+        moment = template.date_in_year(year, template.parse_date(rule))
+        return tuple(template.time.localtime(moment)[:5])
+
+    assert date("first Sunday of October 02:00") == (2026, 10, 4, 2, 0)
+    assert date("second Sunday of March 02:00") == (2026, 3, 8, 2, 0)
+    assert date("fourth Thursday of November 00:30") == (2026, 11, 26, 0, 30)
+    assert date("last Sunday of March 01:00") == (2026, 3, 29, 1, 0)  # the fifth Sunday
+    assert date("LAST sunday OF february 23:59") == (2026, 2, 22, 23, 59)  # the fourth
+    assert date("last Thursday of February 00:00", 2024) == (2024, 2, 29, 0, 0)
+    assert date("last Thursday of December 00:00") == (2026, 12, 31, 0, 0)
+    assert date("03-29 02:00") == (2026, 3, 29, 2, 0)
+
+
+def check_invalid_dates():
+    names = "", "Sunday", "02:00", "last Sunday of March", "last Sunday of Marsh 02:00"
+    names += "fifth Sunday of March 02:00", "last Sun of March 02:00", "last Sunday in March 02:00"
+    names += "13-01 02:00", "03-32 02:00", "03-29 24:00", "03-29 02:60", "03-29 02", "03-29"
+    template = Template()
+    for text in names:
+        try:
+            result = template.parse_date(text)
+        except (ValueError, IndexError):
+            continue
+        raise AssertionError((text, result))
+
+
 def check_fractional_time_zones():
     settings = dict(PACIFIC, DST_ENABLED="FALSE")
     assert synced(dict(settings, NTP_OFFSET="5.5"), 2026, 1, 1, 20, 0)[1] == (2026, 1, 2, 1, 30)

@@ -45,32 +45,37 @@ Some values for `NTP_OFFSET`:
 | `DST_ENABLED` | `FALSE` | Adjust the clock for daylight saving time. |
 | `DST_MODE` | `dynamic` | `dynamic` for US rules, `static` for your own dates. |
 | `DST_OFFSET` | `1` | Hours added during daylight saving time. |
-| `DST_START` | `03-14 02:00` | When it starts, as `MM-DD HH:MM`. Used only in static mode. |
-| `DST_END` | `11-07 02:00` | When it ends, as `MM-DD HH:MM`. Used only in static mode. |
+| `DST_START` | `03-14 02:00` | When it starts. Used only in static mode. |
+| `DST_END` | `11-07 02:00` | When it ends. Used only in static mode. |
 
-**US and most of Canada:** use `dynamic`. The dates are worked out for every year: from the second Sunday in March to the first Sunday in November, at 2:00.
+**US and most of Canada:** use `dynamic`. The second Sunday in March to the first Sunday in November, at 2:00.
 
-**Everywhere else:** use `static` and enter this year's dates. Use the time that clocks show just *before* they change. In most places the dates differ each year, so update them once a year.
+**Everywhere else:** use `static`, and describe when clocks change in one of these ways:
 
-Central Europe in 2026:
+- **A rule that works every year**, such as `last Sunday of March 02:00`. The first word can be `first`, `second`, `third`, `fourth` or `last`. Write the day and month in full, in English.
+- **A date**, as `MM-DD HH:MM`, such as `03-29 02:00`. Update it each year if the date changes.
+
+Use the time that clocks show just *before* they change. Rules for some places:
+
+| Place | `NTP_OFFSET` | `DST_START` | `DST_END` |
+| --- | --- | --- | --- |
+| UK, Ireland, Portugal | `0` | `last Sunday of March 01:00` | `last Sunday of October 02:00` |
+| Central Europe | `1` | `last Sunday of March 02:00` | `last Sunday of October 03:00` |
+| Eastern Europe | `2` | `last Sunday of March 03:00` | `last Sunday of October 04:00` |
+| Sydney, Melbourne | `10` | `first Sunday of October 02:00` | `first Sunday of April 03:00` |
+| New Zealand | `12` | `last Sunday of September 02:00` | `first Sunday of April 03:00` |
+
+For example, Central Europe:
 
 ```toml
 NTP_OFFSET = "1"
 DST_ENABLED = "TRUE"
 DST_MODE = "static"
-DST_START = "03-29 02:00"
-DST_END = "10-25 03:00"
+DST_START = "last Sunday of March 02:00"
+DST_END = "last Sunday of October 03:00"
 ```
 
-In the southern hemisphere, the start date is later in the year than the end date. Sydney in 2026:
-
-```toml
-NTP_OFFSET = "10"
-DST_ENABLED = "TRUE"
-DST_MODE = "static"
-DST_START = "10-04 02:00"
-DST_END = "04-05 03:00"
-```
+In the southern hemisphere, the start is later in the year than the end. Governments sometimes change these rules, so check them if the time is off by an hour.
 
 ## Logging
 

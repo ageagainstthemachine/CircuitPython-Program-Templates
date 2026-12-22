@@ -33,13 +33,13 @@ NTP_RETRY_INTERVAL = "60"           # Wait after a failed sync (in seconds)
 DST_ENABLED = "TRUE"                # Enable or disable DST adjustments
 DST_MODE = "dynamic"                # DST mode: "dynamic" or "static" 
 ### Notes on static vs dynamic mode:
-### Dynamic: the code computes the DST dates from the U.S. rules (second Sunday in March to first Sunday in November).
-### Static: the code uses the DST_START and DST_END values below. Outside the US, update them each year if the dates change.
-### In the southern hemisphere, DST_START is later in the year than DST_END.
-### Both times are what clocks show just before they change.
+### Dynamic: uses the U.S. rules (second Sunday in March to first Sunday in November).
+### Static: uses DST_START and DST_END below, for everywhere else. Write each as a weekday rule, such as
+### "last Sunday of March 02:00", or as a date, such as "03-29 02:00" (MM-DD HH:MM).
+### Use the time that clocks show just before they change. See docs/settings.md for examples.
 DST_OFFSET = 1                      # Additional offset (in hours) during DST
-DST_START = "03-14 02:00"           # Static DST start time (MM-DD HH:MM), used if DST_MODE is "static"
-DST_END   = "11-07 02:00"           # Static DST end time (MM-DD HH:MM), used if DST_MODE is "static"
+DST_START = "last Sunday of March 02:00"   # Start of DST, used if DST_MODE is "static"
+DST_END = "last Sunday of October 03:00"   # End of DST, used if DST_MODE is "static"
 
 ## NTP Server Configuration
 NTP_SERVER = ""                     # Leave empty to use the library's internal default (e.g., "pool.ntp.org")
