@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-22
 
 ### Added
 - `Async-Basic-Template`, a smaller template for boards without Wi-Fi.
