@@ -1,0 +1,29 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: input
+    id: board
+    attributes:
+      label: Board and CircuitPython version
+      description: Shown when the serial console starts, and in boot_out.txt on the CIRCUITPY drive.
+      placeholder: Raspberry Pi Pico W, CircuitPython 11.0.1
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Console output
+      render: text
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings that you changed
+      description: Remove your Wi-Fi name and password first.
+      render: toml
