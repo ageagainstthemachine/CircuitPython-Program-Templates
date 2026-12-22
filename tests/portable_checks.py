@@ -4,9 +4,10 @@ Use only features CircuitPython has: no pytest, no CPython-only modules.
 CI runs this file directly in CircuitPython; see .github/workflows/ci.yml.
 """
 
+import asyncio
 import sys
 
-from fakes import Template
+from fakes import Module, Template
 
 WIFI = {
     "WIFI_ENABLED": "TRUE",
@@ -15,6 +16,13 @@ WIFI = {
     "CONSOLE_LOG_ENABLED": "TRUE",
 }
 PACIFIC = dict(WIFI, NTP_ENABLED="TRUE", NTP_OFFSET="-8", DST_ENABLED="TRUE", DST_MODE="dynamic")
+SYSLOG = dict(
+    WIFI,
+    NTP_ENABLED="TRUE",
+    NTP_OFFSET="-8",
+    SYSLOG_SERVER_ENABLED="TRUE",
+    SYSLOG_SERVER="192.0.2.1",
+)
 
 
 def synced(settings, *utc):
@@ -155,6 +163,134 @@ def check_settings_that_cannot_be_read():
         fakes.Board.__init__ = real
     assert template.Config.NTP_OFFSET == -8
     assert "NTP_OFFSET cannot be read" in template.board.printed[0]
+
+
+def check_syslog_survives_network_errors():
+    template = Template(**SYSLOG)
+    template.wifi_connect_sync()
+    for error in (OSError(118, "EHOSTUNREACH"), RuntimeError("Out of sockets")):
+        template.board.syslog_error = error
+        template.structured_log("lost")
+    template.board.syslog_error = None
+    template.board.radio.connected = False
+    template.board.radio.error = ConnectionError("No network with that ssid")
+    assert template.run(template.wifi_connect_task, sleeps=2) == [10, 10]
+    template.board.radio.error = None
+    template.run(template.wifi_connect_task)
+    assert "Wi-Fi connected" in template.board.syslog[-1][1]
+
+
+def check_syslog_hostname_is_looked_up_after_connecting():
+    template = Template(**dict(SYSLOG, SYSLOG_SERVER="logs.example"))
+    assert template.syslog_client is None
+    template.wifi_connect_sync()
+    assert template.syslog_client is not None
+
+
+def check_syslog_lookup_is_tried_again():
+    template = Template(**SYSLOG)
+    real = template.names["usyslog"]
+
+    class NotFound:
+        def UDPClient(self, **options):
+            raise OSError(-2, "Name or service not known")
+
+    template.names["usyslog"] = NotFound()
+    assert template.run(template.wifi_connect_task) == [60]
+    problems = [line for line in template.board.printed if "Cannot reach" in line]
+    assert len(problems) == 1, template.board.printed
+    template.names["usyslog"] = real
+    template.run(template.wifi_connect_task)
+    assert template.syslog_client is not None
+
+
+def check_syslog_timestamps_only_once_the_clock_is_set():
+    template = Template(**SYSLOG)
+    template.wifi_connect_sync()
+    template.run(template.ntp_time_sync_task)
+    before, synced_message = template.board.syslog[:-1], template.board.syslog[-1]
+    assert before and not any([message[3] for message in before]), before
+    assert "synced successfully" in synced_message[1] and synced_message[3] is True
+    assert synced_message[4][:4] == (2026, 1, 15, 4)
+    # Without NTP the clock may be set some other way, so follow the setting.
+    for value, expected in (("TRUE", True), ("FALSE", False)):
+        settings = dict(SYSLOG, NTP_ENABLED="FALSE", SYSLOG_TIMESTAMP_ENABLED=value)
+        template = Template(**settings)
+        template.wifi_connect_sync()
+        assert template.board.syslog[0][3] is expected
+
+
+def check_severities():
+    template = Template(**dict(SYSLOG, MEMORY_MONITORING="TRUE"))
+    template.names["gc"] = Module(collect=int, mem_free=lambda: 75, mem_alloc=lambda: 25)
+    template.wifi_connect_sync()
+    template.board.ntp_error = OSError(116)
+    template.run(template.ntp_time_sync_task)
+    severities = {message[1].split(" ")[0]: message[0] for message in template.board.syslog}
+    assert severities["Wi-Fi"] == 6 and severities["[Memory]"] == 7, severities
+    assert [m[0] for m in template.board.syslog if "Error syncing" in m[1]] == [4]
+
+
+def check_invalid_password_does_not_stop_the_program():
+    template = Template(**dict(WIFI, PSK="short"))
+    assert template.run(template.wifi_connect_task) == [10]
+    assert "password length" in template.board.printed[0], template.board.printed
+
+
+def run_main(template):
+    """Runs the whole program for a while. Sleeping takes no real time."""
+
+    async def sleep(seconds):
+        await asyncio.sleep(0)
+
+    async def limited():
+        main = asyncio.create_task(template.main())
+        for _ in range(100):
+            await asyncio.sleep(0)
+        assert not main.done()
+        main.cancel()
+        try:
+            await main
+        except asyncio.CancelledError:
+            pass
+
+    template.names["asyncio"] = Module(
+        sleep=sleep, create_task=asyncio.create_task, gather=asyncio.gather
+    )
+    asyncio.run(limited())
+
+
+def check_failed_task_restarts_and_others_keep_running():
+    template = Template(CONSOLE_LOG_ENABLED="TRUE")
+    calls = []
+    shown = []
+
+    async def fails():
+        calls.append("fails")
+        raise KeyError("oops")
+
+    async def works():
+        while True:
+            calls.append("works")
+            await template.asyncio.sleep(10)
+
+    template.names["traceback"] = Module(print_exception=shown.append)
+    template.names["dummy_task"] = fails
+    template.names["ntp_time_sync_task"] = works
+    template.Config.NTP_ENABLED = True
+    run_main(template)
+    assert calls.count("fails") > 5 and calls.count("works") > 5, calls
+    assert isinstance(shown[0], KeyError)
+    assert "restarting" in template.board.printed[0]
+
+
+def check_everything_runs_together():
+    template = Template(**dict(SYSLOG, DST_ENABLED="TRUE"))
+    run_main(template)
+    printed = template.board.printed
+    assert printed[0].startswith("Wi-Fi connected") and template.time_synced, printed
+    assert "Hello from dummy_task!" in printed
+    assert not [line for line in printed if "rror" in line or "fail" in line], printed
 
 
 CHECKS = [(name, item) for name, item in sorted(globals().items()) if name.startswith("check_")]

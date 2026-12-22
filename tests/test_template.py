@@ -1,4 +1,5 @@
 import calendar
+import functools
 import re
 import time
 import tomllib
@@ -63,6 +64,8 @@ def test_offsets_match_the_time_zone_database(zone, years, settings):
     """Compares every half hour of the given years with the official rules."""
     template = Template(DST_ENABLED="TRUE", **settings)
     config = template.Config
+    # The dates are the same for a whole year, so do not recalculate them every half hour.
+    template.names["get_dst_bounds"] = functools.cache(template.get_dst_bounds)
     tz = ZoneInfo(zone)
     for year in years:
         # Whole local years, because static dates are only right for their own year.

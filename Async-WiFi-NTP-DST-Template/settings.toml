@@ -49,8 +49,8 @@ NTP_SERVER = ""                     # Leave empty to use the library's internal 
 # Syslog Server Configuration
 # -----------------------------
 SYSLOG_SERVER_ENABLED = "FALSE"     # Enable or disable syslog functionality
-SYSLOG_TIMESTAMP_ENABLED = "TRUE"   # Enable or disable syslog timestamp
-SYSLOG_SERVER = "10.0.0.10"         # Specify syslog server
+SYSLOG_TIMESTAMP_ENABLED = "TRUE"   # Enable or disable syslog timestamp (left out until NTP has set the clock)
+SYSLOG_SERVER = "10.0.0.10"         # Specify syslog server (IP address or hostname)
 SYSLOG_PORT = "514"                 # Port for syslog
 
 
@@ -58,4 +58,4 @@ SYSLOG_PORT = "514"                 # Port for syslog
 # Diagnostics & Logging
 # -----------------------------
 MEMORY_MONITORING = "FALSE"         # Enable or disable memory monitoring
-CONSOLE_LOG_ENABLED = "FALSE"       # Enable or disable console logging
+CONSOLE_LOG_ENABLED = "TRUE"        # Enable or disable console logging
