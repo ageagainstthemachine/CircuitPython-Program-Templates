@@ -22,8 +22,10 @@ The simulation cannot show problems with real hardware. If you can, try your cha
 1. Create a branch from `main`.
 2. Make the change. For a bug, add a check that fails without the fix.
 3. If you add or change a setting, update `settings.toml` and [docs/settings.md](docs/settings.md). A test checks that they match the code.
-4. Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
+4. If users will notice the change, add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased". Add that heading at the top if it is missing.
 5. Open a pull request. It can be merged when "CI passed" is green.
+
+Maintainers: see [Releasing](docs/releasing.md).
 
 ## Style
 
@@ -36,4 +38,10 @@ Templates are meant to be read and changed by beginners:
 
 ## Add a template
 
-Create a folder whose name ends in `-Template`, with a `code.py` and a `settings.toml`. CI finds it by that name. The behavior checks currently cover only the first template, so add checks for yours. Then add it to the table in the [README](README.md).
+Create a folder whose name ends in `-Template`, with:
+
+- `code.py`, containing the current `__version__`
+- `settings.toml`
+- `libraries.txt`, naming the libraries to include in its download
+
+CI finds it by that name. The behavior checks currently cover only the first template, so add checks for yours. Then add it to the table in the [README](README.md).

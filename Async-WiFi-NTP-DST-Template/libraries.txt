@@ -1,0 +1,5 @@
+# Libraries included in the release downloads. See tools/build_release.py.
+adafruit_ntp
+adafruit_ticks
+asyncio
+usyslog

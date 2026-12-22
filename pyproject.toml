@@ -1,7 +1,7 @@
 # Development tooling only. On a device, copy a template's files to CIRCUITPY.
 [project]
 name = "circuitpython-program-templates"
-version = "0.0.0"
+version = "1.0.0"  # keep equal to __version__ in every code.py
 description = "Starter templates for CircuitPython projects"
 readme = "README.md"
 license = "GPL-3.0-only"

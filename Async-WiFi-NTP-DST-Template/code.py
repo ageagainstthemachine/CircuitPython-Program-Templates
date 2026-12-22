@@ -1,4 +1,4 @@
-# CircuitPython Template Program 20250417a
+# CircuitPython Template Program
 # https://github.com/ageagainstthemachine/CircuitPython-Program-Templates
 #
 # This template demonstrates how to:
@@ -18,6 +18,8 @@ import asyncio       # Asynchronous programming library for tasks
 import rtc           # For the internal RTC
 import time          # Ensure time functions are available
 import traceback     # Shows where an error happened
+
+__version__ = "1.0.0"  # Version of the template this program is based on
 
 ################################################################################
 #  Reading Settings

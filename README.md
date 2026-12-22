@@ -16,8 +16,8 @@ Each feature can be turned off in `settings.toml`. The libraries for features th
 
 You need a board with Wi-Fi running CircuitPython 9 or later.
 
-1. Copy `code.py` and `settings.toml` from the template folder to your `CIRCUITPY` drive.
-2. Install the libraries: `circup install asyncio adafruit_ntp`
+1. Download the template's zip file from the [latest release](https://github.com/ageagainstthemachine/CircuitPython-Program-Templates/releases/latest). It includes the libraries.
+2. Unpack it and copy everything inside to your `CIRCUITPY` drive. This replaces the `code.py` and `settings.toml` that are there.
 3. In `settings.toml`, set `SSID` and `PSK` to your Wi-Fi name and password, and `NTP_OFFSET` to your time zone.
 4. Open the serial console. You should see something like this:
 
@@ -30,7 +30,7 @@ You need a board with Wi-Fi running CircuitPython 9 or later.
    Hello from dummy_task!
    ```
 
-[Getting started](docs/getting-started.md) explains each step, including how to install without `circup`.
+[Getting started](docs/getting-started.md) explains each step, and how to install from the source code instead.
 
 ## Documentation
 
