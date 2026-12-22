@@ -8,13 +8,14 @@ Starting points for CircuitPython projects. Copy a template to your board, chang
 
 | Template | What it does |
 | --- | --- |
-| [Async-WiFi-NTP-DST-Template](Async-WiFi-NTP-DST-Template) | Runs several tasks at once with `asyncio`. Stays connected to Wi-Fi, keeps the clock right (including daylight saving time), and logs to the console and a syslog server. |
+| [Async-Basic-Template](Async-Basic-Template) | Runs several tasks at once with `asyncio`, with settings, console logging and automatic restart of tasks that fail. Works on boards without Wi-Fi. |
+| [Async-WiFi-NTP-DST-Template](Async-WiFi-NTP-DST-Template) | Runs several tasks at once with `asyncio`. Stays connected to Wi-Fi, keeps the clock right (including daylight saving time), and logs to the console and a syslog server. Includes everything in the basic template. |
 
-Each feature can be turned off in `settings.toml`. The libraries for features that are off are not loaded, which saves memory.
+In the Wi-Fi template, each feature can be turned off in `settings.toml`. The libraries for features that are off are not loaded, which saves memory.
 
 ## Quick start
 
-You need a board with Wi-Fi running CircuitPython 9 or later.
+You need a board running CircuitPython 9 or later. These steps are for the Wi-Fi template. For the basic one, skip step 3.
 
 1. Download the template's zip file from the [latest release](https://github.com/ageagainstthemachine/CircuitPython-Program-Templates/releases/latest). It includes the libraries.
 2. Unpack it and copy everything inside to your `CIRCUITPY` drive. This replaces the `code.py` and `settings.toml` that are there.
@@ -44,7 +45,7 @@ You need a board with Wi-Fi running CircuitPython 9 or later.
 
 ## Supported boards
 
-The original version was tested on the Raspberry Pi Pico W and Pico 2 W. Other boards with CircuitPython's built-in `wifi` module should work too. If you try one, please [open an issue](https://github.com/ageagainstthemachine/CircuitPython-Program-Templates/issues) to say how it went.
+The original Wi-Fi template was tested on the Raspberry Pi Pico W and Pico 2 W. Other boards with CircuitPython's built-in `wifi` module should work too. The basic template also works without Wi-Fi, for example on the Raspberry Pi Pico. If you try one, please [open an issue](https://github.com/ageagainstthemachine/CircuitPython-Program-Templates/issues) to say how it went.
 
 Every change is compiled for CircuitPython 9, 10 and 11, and tested in CircuitPython 11 on a PC with simulated Wi-Fi. These tests do not use a physical board.
 

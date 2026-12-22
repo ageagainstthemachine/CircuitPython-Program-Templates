@@ -31,7 +31,7 @@ Maintainers: see [Releasing](docs/releasing.md).
 
 Templates are meant to be read and changed by beginners:
 
-- Keep everything in one `code.py`.
+- Keep everything in one `code.py`. Functions that templates share must stay the same in all of them, which a test checks.
 - Comment on why something is done, not only what.
 - Load a library only if its feature is turned on.
 - A problem with the network or a setting must not stop the program.
@@ -44,4 +44,4 @@ Create a folder whose name ends in `-Template`, with:
 - `settings.toml`
 - `libraries.txt`, naming the libraries to include in its download
 
-CI finds it by that name. The behavior checks currently cover only the first template, so add checks for yours. Then add it to the table in the [README](README.md).
+CI finds it by that name. Add checks for its behavior to `tests/portable_checks.py`. Then add it to the table in the [README](README.md).

@@ -52,7 +52,7 @@ After a long time without Wi-Fi it only tries every 5 minutes. Press Ctrl+D in t
 
 ## Questions
 
-**Can I use it without Wi-Fi?** Yes. Set `WIFI_ENABLED` and `NTP_ENABLED` to `"FALSE"`. You then have a program that runs several tasks at once, with logging.
+**Can I use it without Wi-Fi?** Yes. Use [Async-Basic-Template](../Async-Basic-Template), or set `WIFI_ENABLED` and `NTP_ENABLED` to `"FALSE"` in the other one.
 
 **Does it work with an ESP32 as a Wi-Fi add-on (AirLift)?** Not as it is. The template uses the built-in `wifi` module, and those boards need `adafruit_esp32spi`.
 

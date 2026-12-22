@@ -2,6 +2,9 @@
 
 This guide installs the [Async-WiFi-NTP-DST-Template](../Async-WiFi-NTP-DST-Template) and gets it running.
 
+> [!TIP]
+> For a board without Wi-Fi, use [Async-Basic-Template](../Async-Basic-Template) instead. Copy everything from its release download to `CIRCUITPY` and go to [step 3](#3-watch-it-run). To install it from the source code, you only need the `asyncio` library.
+
 ## What you need
 
 - A board with Wi-Fi that CircuitPython's built-in `wifi` module supports, such as the Raspberry Pi Pico W or Pico 2 W.
