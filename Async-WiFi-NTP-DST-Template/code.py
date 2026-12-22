@@ -19,7 +19,7 @@ import rtc           # For the internal RTC
 import time          # Ensure time functions are available
 import traceback     # Shows where an error happened
 
-__version__ = "1.0.0"  # Version of the template this program is based on
+__version__ = "1.1.0"  # Version of the template this program is based on
 
 ################################################################################
 #  Reading Settings

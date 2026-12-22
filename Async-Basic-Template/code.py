@@ -17,7 +17,7 @@ import gc            # Garbage collection module (for memory monitoring)
 import asyncio       # Asynchronous programming library for tasks
 import traceback     # Shows where an error happened
 
-__version__ = "1.0.0"  # Version of the template this program is based on
+__version__ = "1.1.0"  # Version of the template this program is based on
 
 ################################################################################
 #  Reading Settings
