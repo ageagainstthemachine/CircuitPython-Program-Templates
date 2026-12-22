@@ -25,15 +25,6 @@ defaults:
   run:
     shell: bash  # also stops when a command before a pipe fails
 
-concurrency:
-  # A newer commit on main replaces a release that is still waiting for approval.
-  # Runs started by a pull request get their own group, so they cannot cancel it.
-  group: >-
-    release-${{ inputs.rehearsal && 'rehearsal'
-    || github.event.workflow_run.event == 'pull_request' && github.run_id
-    || 'real' }}
-  cancel-in-progress: true
-
 env:
   # The commit that CI tested, which may not be the newest one on main.
   COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -77,6 +68,12 @@ jobs:
           tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" --jq '.[].ref')
           if grep -qxF "refs/tags/$version" <<< "$tags" && [ "$REHEARSAL" != "true" ]; then
             echo "::notice::Version $version is already released, so there is nothing to do."
+            exit 0
+          fi
+
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$COMMIT" != "$newest" ] && [ "$REHEARSAL" != "true" ]; then
+            echo "::notice::There is a newer commit on main, which gets its own release run."
             exit 0
           fi
 
@@ -136,6 +133,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: release  # waits here until a person approves
+    concurrency:
+      # A newer release replaces one that is still waiting. This is set here and not for the
+      # whole workflow, so that a run with nothing to release cannot cancel anything.
+      group: publish-${{ inputs.rehearsal && 'rehearsal' || 'real' }}
+      cancel-in-progress: true
     permissions:
       contents: write
     steps:
