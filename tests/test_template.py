@@ -1,6 +1,7 @@
 import calendar
 import functools
 import re
+import textwrap
 import time
 import tomllib
 from datetime import UTC, datetime
@@ -85,3 +86,32 @@ def test_settings_file_matches_the_code(template):
     code = (template / "code.py").read_text("utf-8")
     used = set(re.findall(r'(?:getenv|get_\w+)\("([A-Z_]+)"', code))
     assert used == set(settings)
+
+
+def test_every_setting_is_documented():
+    documented = re.findall(
+        r"^\| `([A-Z_]+)` \|", (ROOT / "docs/settings.md").read_text("utf-8"), re.M
+    )
+    for template in TEMPLATES:
+        settings = tomllib.loads((template / "settings.toml").read_text("utf-8"))
+        assert set(settings) <= set(documented)
+
+
+DOCS = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
+
+
+def anchors(path):
+    headings = re.findall(r"^#+ (.+)$", path.read_text("utf-8"), re.M)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
+
+
+@pytest.mark.parametrize("doc", DOCS, ids=lambda path: path.name)
+def test_docs(doc):
+    text = doc.read_text("utf-8")
+    for link in re.findall(r"\]\((?!https?:)([^)]+)\)", text):
+        path, _, anchor = link.partition("#")
+        target = (doc.parent / path) if path else doc
+        assert target.exists(), link
+        assert not anchor or anchor in anchors(target), link
+    for code in re.findall(r"^ *```python\n(.*?)^ *```", text, re.M | re.S):
+        compile(textwrap.dedent(code), str(doc), "exec")
