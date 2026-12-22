@@ -4,6 +4,7 @@ These copy how CircuitPython behaves where it differs from desktop Python. Use o
 features CircuitPython has, because the checks also run in CircuitPython itself.
 """
 
+import asyncio  # noqa: F401  Load it before the fakes replace modules it uses, such as time
 import sys
 from collections import namedtuple
 
