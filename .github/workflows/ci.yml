@@ -110,7 +110,8 @@ jobs:
             drive="$RUNNER_TEMP/$(basename "$zip" .zip)"
             python -m zipfile -e "$zip" "$drive"
             export MICROPYPATH="tests:$drive/lib"
-            for library in $(grep -v "^#" "$(basename "$zip" | sed "s/-Template-.*/-Template/")/libraries.txt"); do
+            template=$(basename "$zip" | sed "s/-Template-.*/-Template/")
+            grep -v "^#" "$template/libraries.txt" | while read -r library; do
               ~/circuitpython-unix/micropython -c "import $library"
             done
             ~/circuitpython-unix/micropython tests/portable_checks.py
