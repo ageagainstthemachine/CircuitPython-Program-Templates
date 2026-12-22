@@ -1,6 +1,6 @@
 # Troubleshooting
 
-First, open the [serial console](getting-started.md#4-watch-it-run) and press Ctrl+D to restart the program. Most problems show a message there.
+First, open the [serial console](getting-started.md#3-watch-it-run) and press Ctrl+D to restart the program. Most problems show a message there.
 
 ## Nothing appears on the console
 
@@ -10,7 +10,7 @@ Check that `CONSOLE_LOG_ENABLED` is `"TRUE"` in the `settings.toml` on the board
 
 | Message | What to do |
 | --- | --- |
-| `ImportError: no module named 'asyncio'` (or another name) | [Install the library](getting-started.md#2-install-the-libraries). |
+| `ImportError: no module named 'asyncio'` (or another name) | [Install the library](getting-started.md#1-copy-the-template-and-libraries). |
 | `ValueError: incompatible .mpy file` | The library is for another version of CircuitPython. Install the one for yours. |
 | `Wi-Fi connection failed: No network with that ssid` | Check `SSID`, including upper and lower case. Make sure the network has 2.4 GHz turned on. |
 | `Wi-Fi connection failed: Authentication failure` | Check `PSK`. |

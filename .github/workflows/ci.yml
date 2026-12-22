@@ -101,12 +101,14 @@ jobs:
         with:
           path: ~/circuitpython-unix
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Get CircuitPython's asyncio library
-        run: >
-          pip install --no-deps --target "$RUNNER_TEMP/lib"
-          adafruit-circuitpython-asyncio==3.1.1 adafruit-circuitpython-ticks==1.1.7
-      - name: Run the checks
-        run: MICROPYPATH="tests:$RUNNER_TEMP/lib" ~/circuitpython-unix/micropython tests/portable_checks.py
+      - name: Build the release downloads
+        run: python tools/build_release.py
+      - name: Run the checks with the libraries from the download
+        run: |
+          python -m zipfile -e dist/Async-WiFi-NTP-DST-Template-*.zip "$RUNNER_TEMP/drive"
+          export MICROPYPATH="tests:$RUNNER_TEMP/drive/lib"
+          ~/circuitpython-unix/micropython -c "import adafruit_ntp, adafruit_ticks, asyncio, usyslog"
+          ~/circuitpython-unix/micropython tests/portable_checks.py
       - name: Read the settings files
         run: ~/circuitpython-unix/micropython tests/cp_settings.py ./*-Template/settings.toml
 

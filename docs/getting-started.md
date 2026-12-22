@@ -13,17 +13,30 @@ When CircuitPython is installed, the board appears on your computer as a drive n
 > [!WARNING]
 > The steps below replace `code.py` and `settings.toml` on the drive. Back them up first if you want to keep them.
 
-## 1. Copy the template
+## 1. Copy the template and libraries
 
-Download this repository (**Code > Download ZIP**) or clone it:
+Download `Async-WiFi-NTP-DST-Template` from the [latest release](https://github.com/ageagainstthemachine/CircuitPython-Program-Templates/releases/latest). The same zip file works for CircuitPython 9, 10 and 11. Unpack it and copy everything inside to the top level of `CIRCUITPY`.
 
-```sh
-git clone https://github.com/ageagainstthemachine/CircuitPython-Program-Templates.git
+The drive should now look like this:
+
+```text
+CIRCUITPY
+├── code.py
+├── settings.toml
+└── lib
+    ├── asyncio
+    ├── adafruit_ntp.mpy
+    ├── adafruit_ticks.mpy
+    └── usyslog.py
 ```
 
-Copy `code.py` and `settings.toml` from `Async-WiFi-NTP-DST-Template` to the top level of `CIRCUITPY`.
+The two license files are only needed if you pass the program on.
 
-## 2. Install the libraries
+Now go to [step 2](#2-change-the-settings). The rest of this step is only for installing without the release download.
+
+### Installing from the source code
+
+Copy `code.py` and `settings.toml` from this repository's `Async-WiFi-NTP-DST-Template` folder to `CIRCUITPY`, then install the libraries:
 
 | Library | Needed for |
 | --- | --- |
@@ -44,20 +57,7 @@ circup install asyncio adafruit_ntp
 
 **For syslog.** Download `usyslog.py` from its [latest release](https://github.com/ageagainstthemachine/circuitpython-usyslog/releases/latest) and copy it to `CIRCUITPY/lib`.
 
-The drive should now look like this:
-
-```text
-CIRCUITPY
-├── code.py
-├── settings.toml
-└── lib
-    ├── asyncio
-    ├── adafruit_ntp.mpy
-    ├── adafruit_ticks.mpy
-    └── usyslog.py         (only for syslog)
-```
-
-## 3. Change the settings
+## 2. Change the settings
 
 Open `settings.toml` on the drive in a text editor and set at least these:
 
@@ -72,7 +72,7 @@ NTP_OFFSET = "-8"
 > [!CAUTION]
 > `settings.toml` holds your Wi-Fi password as plain text. Do not commit your own copy to a public repository.
 
-## 4. Watch it run
+## 3. Watch it run
 
 Open the serial console, for example with the [online editor](https://code.circuitpython.org/). [Adafruit's guide](https://learn.adafruit.com/welcome-to-circuitpython/kattni-connecting-to-the-serial-console) explains other ways. Press Ctrl+D to restart the program.
 

@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-22
 
 ### Added
+- A download with the template and all its libraries, for CircuitPython 9, 10 and 11.
 - Time zones with fractions of an hour, such as `NTP_OFFSET = "5.5"`.
 - `NTP_RETRY_INTERVAL`: how long to wait after a failed time sync. Default 60 seconds.
 - `keep_running()` restarts a task that fails, and always prints its error.

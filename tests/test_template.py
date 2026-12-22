@@ -88,6 +88,15 @@ def test_settings_file_matches_the_code(template):
     assert used == set(settings)
 
 
+def test_versions_match():
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]["version"]
+    assert re.search(
+        rf"^## {re.escape(version)} ", (ROOT / "CHANGELOG.md").read_text("utf-8"), re.M
+    )
+    for template in TEMPLATES:
+        assert f'\n__version__ = "{version}"' in (template / "code.py").read_text("utf-8")
+
+
 def test_every_setting_is_documented():
     documented = re.findall(
         r"^\| `([A-Z_]+)` \|", (ROOT / "docs/settings.md").read_text("utf-8"), re.M

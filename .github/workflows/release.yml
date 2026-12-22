@@ -1,0 +1,160 @@
+# Publishes a GitHub release after a person approves it. See docs/releasing.md.
+#
+# Runs each time CI passes on main. If the version in pyproject.toml has not been
+# released yet, it builds the downloads and waits. The "publish" job cannot start until
+# someone approves it, because of the "release" environment (Settings > Environments).
+name: Release
+
+run-name: ${{ inputs.rehearsal && 'Release rehearsal (publishes nothing)' || 'Release' }}
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: "Rehearsal: go through every step, but publish nothing"
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash  # also stops when a command before a pipe fails
+
+concurrency:
+  # A newer commit on main replaces a release that is still waiting for approval.
+  # Runs started by a pull request get their own group, so they cannot cancel it.
+  group: >-
+    release-${{ inputs.rehearsal && 'rehearsal'
+    || github.event.workflow_run.event == 'pull_request' && github.run_id
+    || 'real' }}
+  cancel-in-progress: true
+
+env:
+  # The commit that CI tested, which may not be the newest one on main.
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  prepare:
+    name: Check and prepare
+    # A pull request from a fork can also come from a branch called "main". Skip those.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read   # read the environment's approval rule
+      checks: read    # read the CI result
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Check whether this commit should be released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          [ "$GITHUB_REF" = "refs/heads/main" ] || fail "Releases are only made from main."
+
+          version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' pyproject.toml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "'$version' in pyproject.toml is not a version such as 1.2.3."
+
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$version" --jq '.[].ref')
+          if grep -qxF "refs/tags/$version" <<< "$tags" && [ "$REHEARSAL" != "true" ]; then
+            echo "::notice::Version $version is already released, so there is nothing to do."
+            exit 0
+          fi
+
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" \
+            --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length')
+          [ "$reviewers" -gt 0 ] || fail "The release environment does not require approval."
+
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?check_name=CI%20passed" \
+            --jq '.check_runs[0].conclusion // "missing"')
+          [ "$ci" = "success" ] || fail "CI has not passed on this commit (result: $ci)."
+
+          awk -v heading="## $version" '
+            index($0, heading " ") == 1 || $0 == heading { found = 1; next }
+            /^## / { found = 0 }
+            found' CHANGELOG.md > changes.md
+          grep -q '[^[:space:]]' changes.md || fail "CHANGELOG.md has no entry for $version."
+
+          {
+            echo "version=$version"
+            echo "ready=true"
+          } >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: steps.check.outputs.ready == 'true'
+      - name: Build the downloads and release notes
+        if: steps.check.outputs.ready == 'true'
+        env:
+          REHEARSAL: ${{ inputs.rehearsal }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          mkdir release
+          uv run --locked python tools/build_release.py | tee release/SHA256SUMS.txt
+          cp dist/*.zip release/
+          {
+            echo "**Install:** download a template's zip file below, unpack it, and copy everything inside to your \`CIRCUITPY\` drive. It includes the libraries, and works with CircuitPython 9, 10 and 11. See [Getting started](https://github.com/$GITHUB_REPOSITORY/blob/$VERSION/docs/getting-started.md)."
+            echo
+            cat changes.md
+          } > release/notes.md
+          {
+            [ "$REHEARSAL" = "true" ] && echo "> **Rehearsal: approving this publishes nothing.**" && echo
+            echo "# Waiting for approval: $VERSION"
+            echo "Before approving, download the \"release\" artifact below and try it on a board."
+            echo
+            echo "Commit \`$COMMIT\`. Release notes:"
+            echo
+            cat release/notes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.check.outputs.ready == 'true'
+        with:
+          name: release
+          path: release/
+
+  publish:
+    name: Publish
+    needs: prepare
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release  # waits here until a person approves
+    permissions:
+      contents: write
+    steps:
+      # The same files that were prepared, and could be tried, before approval.
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          if [ "$REHEARSAL" = "true" ]; then
+            echo "::notice::Rehearsal finished. $VERSION would have been published here."
+            exit 0
+          fi
+          gh release create "$VERSION" release/*.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$COMMIT" \
+            --title "$VERSION" --notes-file release/notes.md --latest
