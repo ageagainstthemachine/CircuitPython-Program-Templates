@@ -7,6 +7,7 @@ Everything is in one file, [`code.py`](../Async-WiFi-NTP-DST-Template/code.py), 
 | Reading settings | `get_text`, `get_flag`, `get_number` and `get_date` read `settings.toml` and check the values. |
 | `Config` | Holds every setting. |
 | Logging | `structured_log()` writes to the console and syslog. `monitor_memory()` logs free memory. |
+| Watchdog | `watchdog_task()` keeps the watchdog from resetting the board. `WatchdogPaused` pauses it for slow calls. |
 | Wi-Fi | `wifi_connect_task()` connects, and reconnects when the connection is lost. |
 | Time | `ntp_time_sync_task()` sets the clock. `is_dst()` decides whether daylight saving time applies. |
 | Example task | `dummy_task()` logs a message every 10 seconds. |
@@ -22,7 +23,7 @@ Everything is in one file, [`code.py`](../Async-WiFi-NTP-DST-Template/code.py), 
 
 | What | How often |
 | --- | --- |
-| Check the Wi-Fi connection | Every 60 seconds. If it is down, try again every 10 seconds. |
+| Check the Wi-Fi connection | Every 60 seconds. If it is down, try again after 10 seconds, then wait twice as long after each failure, up to 5 minutes. |
 | Set the clock | Every `NTP_SYNC_INTERVAL` seconds, and at the moment daylight saving time starts or ends. |
 
 ## When something fails
@@ -34,6 +35,7 @@ Everything is in one file, [`code.py`](../Async-WiFi-NTP-DST-Template/code.py), 
 | The syslog server's name cannot be looked up | It tries again at the next Wi-Fi check. |
 | A syslog message cannot be sent | The message is lost. Syslog uses UDP, so a message can also be lost without any error. |
 | A task raises an error | The error is printed and the task starts again after 10 seconds. |
+| A task never lets the others run | The board resets, if `WATCHDOG_ENABLED` is on. Otherwise it stays stuck. |
 | A setting is invalid | A warning is printed and the default is used. |
 | A library is missing | The program stops with an `ImportError` that names it. |
 

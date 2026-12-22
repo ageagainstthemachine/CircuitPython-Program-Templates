@@ -204,7 +204,7 @@ def check_syslog_survives_network_errors():
     template.board.syslog_error = None
     template.board.radio.connected = False
     template.board.radio.error = ConnectionError("No network with that ssid")
-    assert template.run(template.wifi_connect_task, sleeps=2) == [10, 10]
+    assert template.run(template.wifi_connect_task, sleeps=2) == [10, 20]
     template.board.radio.error = None
     template.run(template.wifi_connect_task)
     assert "Wi-Fi connected" in template.board.syslog[-1][1]
@@ -321,6 +321,94 @@ def check_everything_runs_together():
     assert printed[0].startswith("Wi-Fi connected") and template.time_synced, printed
     assert "Hello from dummy_task!" in printed
     assert not [line for line in printed if "rror" in line or "fail" in line], printed
+
+
+def check_wifi_retries_slow_down():
+    template = Template(**WIFI)
+    template.board.radio.error = ConnectionError("No network with that ssid")
+    waits = template.run(template.wifi_connect_task, sleeps=8)
+    assert waits == [10, 20, 40, 80, 160, 300, 300, 300], waits
+
+
+def check_wifi_retries_start_over_after_connecting():
+    template = Template(**WIFI)
+    radio = template.board.radio
+    radio.error = ConnectionError("No network with that ssid")
+    connect = radio.connect
+
+    def third_time_works(ssid, password):
+        if radio.attempts == 2:
+            radio.error = None
+        connect(ssid, password)
+
+    radio.connect = third_time_works
+    task = template.wifi_connect_task
+
+    class Sleeps(list):
+        def append(self, seconds):
+            super().append(seconds)
+            if seconds == 60:  # connected, so lose the connection
+                radio.connected = False
+                radio.error = ConnectionError("No network with that ssid")
+
+    template.board.sleeps = Sleeps()
+    assert template.run(task, sleeps=5) == [10, 20, 60, 10, 20]
+
+
+def check_hostname():
+    template = Template(**dict(WIFI, DEVICE_HOSTNAME="greenhouse"))
+    assert template.board.radio.hostname == "greenhouse"
+    assert Template(**WIFI).board.radio.hostname == "cpy-test"  # the board's own name
+    template = Template(**dict(WIFI, DEVICE_HOSTNAME="green_house"))
+    assert "Cannot use DEVICE_HOSTNAME" in template.board.printed[0]
+
+
+def check_wifi_settings_of_the_web_workflow():
+    web = {"CIRCUITPY_WIFI_SSID": "web", "CIRCUITPY_WIFI_PASSWORD": "webpassword"}
+    template = Template(**dict(WIFI, SSID="", PSK="", **web))
+    template.wifi_connect_sync()
+    assert template.board.radio.connected_to == ("web", "webpassword")
+    template = Template(**dict(WIFI, **web))
+    template.wifi_connect_sync()
+    assert template.board.radio.connected_to == ("network", "password")
+
+
+def check_watchdog_is_off_by_default():
+    template = Template(**SYSLOG)
+    run_main(template)
+    assert template.board.watchdog.mode is None and template.board.watchdog.feeds == 0
+
+
+def check_watchdog_is_fed_and_pauses_for_slow_calls():
+    settings = dict(SYSLOG, WATCHDOG_ENABLED="TRUE")
+    for error in (None, ConnectionError("No network with that ssid")):
+        template = Template(**settings)
+        template.board.radio.error = error
+        run_main(template)  # ends with SystemExit if the watchdog resets the board
+        assert template.board.watchdog.mode == "reset"
+        assert template.board.watchdog.feeds > 5
+        assert template.board.radio.attempts > 0
+        assert template.time_synced is (error is None)
+        # Connecting and looking up the syslog server while the watchdog is running
+        template.board.radio.error = None
+        template.wifi_connect_sync()
+        assert template.syslog_client is not None
+    # The simulation does notice a call that forgets to pause it.
+    try:
+        template.board.watchdog.blocked_for(8)
+    except SystemExit:
+        return
+    raise AssertionError("the watchdog did not reset the board")
+
+
+def check_watchdog_that_cannot_start():
+    template = Template(WATCHDOG_ENABLED="TRUE", WATCHDOG_TIMEOUT="30", CONSOLE_LOG_ENABLED="TRUE")
+    assert template.run(template.watchdog_task) == []
+    assert "Watchdog: Cannot start" in template.board.printed[0]
+    template = Template(WATCHDOG_ENABLED="TRUE", CONSOLE_LOG_ENABLED="TRUE")
+    template.names["microcontroller"] = Module(watchdog=None)
+    assert template.run(template.watchdog_task) == []
+    assert "Watchdog: Cannot start" in template.board.printed[0]
 
 
 CHECKS = [(name, item) for name, item in sorted(globals().items()) if name.startswith("check_")]

@@ -123,11 +123,14 @@ class Config:
     SYSLOG_SERVER_ENABLED = get_flag("SYSLOG_SERVER_ENABLED") # Enable or disable syslog (disabled by default if unset)
     MEMORY_MONITORING = get_flag("MEMORY_MONITORING") # Enable or disable memory monitoring (disabled by default if unset)
     CONSOLE_LOG_ENABLED = get_flag("CONSOLE_LOG_ENABLED") # Enable or disable console logging (disabled by default if unset)
-    DEVICE_HOSTNAME = get_text("DEVICE_HOSTNAME") # Device hostname (currently only used for syslog functionality, but possibly more in the future)
+    DEVICE_HOSTNAME = get_text("DEVICE_HOSTNAME") # Device hostname (shown in syslog messages and by your router)
 
     # WiFi Configuration: SSID and PSK for connecting to a Wi-Fi network
     SSID = get_text("SSID") # SSID (network name)
     PSK = get_text("PSK") # PSK (pre-shared key AKA password)
+    if not SSID: # Use the settings of CircuitPython's own web workflow, if there are any
+        SSID = get_text("CIRCUITPY_WIFI_SSID")
+        PSK = get_text("CIRCUITPY_WIFI_PASSWORD")
 
     # Syslog Configuration: Remote server details for syslog logging (if used) - Note: Only usyslog-circuitpython is currently supported by this framework
     SYSLOG_SERVER = get_text("SYSLOG_SERVER") # Syslog server target (hostname or IP)
@@ -149,6 +152,10 @@ class Config:
     DST_OFFSET = get_number("DST_OFFSET", 1, -24, 24, whole=False) # Additional offset during DST (typically +1 hour)
     DST_START = get_date("DST_START", "03-14 02:00") # When DST starts (used if DST_MODE is "static")
     DST_END = get_date("DST_END", "11-07 02:00") # When DST ends (used if DST_MODE is "static")
+
+    # Watchdog Configuration: Resets the board if the program gets stuck
+    WATCHDOG_ENABLED = get_flag("WATCHDOG_ENABLED")
+    WATCHDOG_TIMEOUT = get_number("WATCHDOG_TIMEOUT", 8, 1) # Seconds without a sign of life before the reset
 
 ################################################################################
 #  Logging & Memory Monitoring Setup
@@ -202,6 +209,48 @@ def monitor_memory(mem_tag=""):
         structured_log("[Memory] " + mem_tag + " - Free=" + str(free_mem) + " (" + "{:.2f}".format(free_pct) + "%), Used=" + str(used_mem) + " (" + "{:.2f}".format(used_pct) + "%), Total=" + str(total_mem), level=LOG_DEBUG, tag="memory_status")
 
 ################################################################################
+#  Conditional Watchdog Setup
+################################################################################
+
+if Config.WATCHDOG_ENABLED:
+    import microcontroller # Gives access to the board's watchdog
+    from watchdog import WatchDogMode
+
+# Global flag to track if the watchdog is running
+watchdog_running = False
+
+class WatchdogPaused:
+    """
+    Pauses the watchdog during "with WatchdogPaused():". Use this for calls that may take
+    longer than the timeout. Without it, a slow network would reset the board again and again.
+    """
+    def __enter__(self):
+        if watchdog_running:
+            microcontroller.watchdog.mode = None
+
+    def __exit__(self, *exception):
+        if watchdog_running:
+            microcontroller.watchdog.mode = WatchDogMode.RESET
+
+async def watchdog_task():
+    """
+    Starts the watchdog and keeps feeding it. If another task never lets this one run,
+    the watchdog is not fed, and it resets the board.
+    """
+    global watchdog_running
+    try:
+        microcontroller.watchdog.timeout = Config.WATCHDOG_TIMEOUT
+        microcontroller.watchdog.mode = WatchDogMode.RESET
+    except Exception as e:
+        # The board has no watchdog, or does not support a timeout this long
+        structured_log("Watchdog: Cannot start: " + str(e), level=LOG_ERROR, tag="watchdog")
+        return
+    watchdog_running = True
+    while True:
+        microcontroller.watchdog.feed()
+        await asyncio.sleep(Config.WATCHDOG_TIMEOUT / 4)
+
+################################################################################
 #  Conditional Wi-Fi Setup
 ################################################################################
 
@@ -211,6 +260,14 @@ if Config.WIFI_ENABLED:
 
     # Create a socket pool using the current Wi-Fi radio
     pool = socketpool.SocketPool(wifi.radio)
+
+    # Give the network this device's name, which routers show in their list of devices
+    if Config.DEVICE_HOSTNAME:
+        try:
+            wifi.radio.hostname = Config.DEVICE_HOSTNAME
+        except (AttributeError, ValueError) as e:
+            # Only letters, digits, dots and dashes are allowed
+            structured_log("Wi-Fi: Cannot use DEVICE_HOSTNAME: " + str(e), level=LOG_WARNING, tag="wifi_connect")
 
     # Conditionally import the syslog library
     if Config.SYSLOG_SERVER_ENABLED:
@@ -225,14 +282,15 @@ if Config.WIFI_ENABLED:
         if syslog_client or not Config.SYSLOG_SERVER_ENABLED or not Config.SYSLOG_SERVER:
             return
         try:
-            syslog_client = usyslog.UDPClient(
-                pool=pool, # Use the previously-created pool
-                ip=Config.SYSLOG_SERVER, # Desired server (set in settings.toml file)
-                port=Config.SYSLOG_PORT, # Desired port (set in settings.toml file)
-                tag=None,  # Tag for better RFC compliance where the default tag is None, but can be overridden in each log call
-                hostname=Config.DEVICE_HOSTNAME if Config.DEVICE_HOSTNAME else None, # Hostname for better RFC compliance (set in settings.toml if desired)
-                include_timestamp=Config.SYSLOG_TIMESTAMP_ENABLED # Timestamp enable/disable for better RFC compliance (set in settings.toml if desired)
-            )
+            with WatchdogPaused():
+                syslog_client = usyslog.UDPClient(
+                    pool=pool, # Use the previously-created pool
+                    ip=Config.SYSLOG_SERVER, # Desired server (set in settings.toml file)
+                    port=Config.SYSLOG_PORT, # Desired port (set in settings.toml file)
+                    tag=None,  # Tag for better RFC compliance where the default tag is None, but can be overridden in each log call
+                    hostname=Config.DEVICE_HOSTNAME if Config.DEVICE_HOSTNAME else None, # Hostname for better RFC compliance (set in settings.toml if desired)
+                    include_timestamp=Config.SYSLOG_TIMESTAMP_ENABLED # Timestamp enable/disable for better RFC compliance (set in settings.toml if desired)
+                )
         except (OSError, RuntimeError) as e:
             structured_log("Syslog: Cannot reach " + Config.SYSLOG_SERVER + ": " + str(e), level=LOG_WARNING, tag="syslog")
 
@@ -245,7 +303,8 @@ if Config.WIFI_ENABLED:
             syslog_connect() # Try again if it failed before
             return
         try:
-            wifi.radio.connect(Config.SSID, Config.PSK)
+            with WatchdogPaused():
+                wifi.radio.connect(Config.SSID, Config.PSK)
             syslog_connect()
             structured_log("Wi-Fi connected: " + str(wifi.radio.ipv4_address), tag="wifi_connect")
         except Exception as e:
@@ -255,15 +314,20 @@ if Config.WIFI_ENABLED:
     async def wifi_connect_task():
         """
         Asynchronous task that continuously checks Wi-Fi connectivity.
-        If the device becomes disconnected, it attempts to reconnect every 10 seconds.
+        If the device becomes disconnected, it attempts to reconnect after 10 seconds, then
+        waits twice as long after each failure, up to 5 minutes. Each attempt can pause all
+        other tasks for several seconds.
         """
+        retry_wait = 10
         while True:
             wifi_connect_sync()
             if wifi.radio.connected:
+                retry_wait = 10
                 await asyncio.sleep(60)  # Check connectivity every 60 seconds
             else:
                 monitor_memory("During Wi-Fi reconnect")
-                await asyncio.sleep(10)  # Wait 10 seconds before trying again
+                await asyncio.sleep(retry_wait)
+                retry_wait = min(retry_wait * 2, 300)
 else:
     # Define empty functions if Wi-Fi is disabled in the configuration
     def wifi_connect_sync(): pass
@@ -368,7 +432,8 @@ if Config.NTP_ENABLED and Config.WIFI_ENABLED:
             try:
                 structured_log("NTP: Fetching time...", tag="ntp_sync")
                 # Retrieve raw UTC time from the NTP server, in seconds
-                utc = time.mktime(ntp.datetime)
+                with WatchdogPaused():
+                    utc = time.mktime(ntp.datetime)
 
                 # Apply the base timezone offset, then the DST offset if DST is active
                 standard = utc + int(Config.NTP_OFFSET * 3600)
@@ -451,6 +516,10 @@ async def main():
     # If NTP is enabled, add the NTP synchronization task
     if Config.NTP_ENABLED:
         tasks.append(asyncio.create_task(keep_running(ntp_time_sync_task)))
+
+    # If the watchdog is enabled, add the task that feeds it
+    if Config.WATCHDOG_ENABLED:
+        tasks.append(asyncio.create_task(keep_running(watchdog_task)))
 
     # Always add the dummy task. Add your own tasks here in the same way.
     tasks.append(asyncio.create_task(keep_running(dummy_task)))

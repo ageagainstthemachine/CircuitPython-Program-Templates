@@ -39,6 +39,7 @@ Only one task runs at a time. The others get their turn when it reaches an `awai
 - Use `await asyncio.sleep(1)`, never `time.sleep(1)`, which stops every task.
 - Every loop needs an `await`. In a long calculation, add `await asyncio.sleep(0)` now and then.
 - Connecting to Wi-Fi and fetching the time pause every task until they finish. A failed Wi-Fi attempt can take several seconds, so do not rely on exact timing.
+- If you use the [watchdog](settings.md#watchdog), put calls that can take several seconds inside `with WatchdogPaused():`.
 
 ## Log messages
 

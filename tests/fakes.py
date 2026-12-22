@@ -71,17 +71,47 @@ class Module:
 class Radio:
     def __init__(self):
         self.connected = False
+        self.hostname = "cpy-test"
+        self.connected_to = None
         self.ipv4_address = "192.0.2.50"
         self.error = None  # raised by connect() when set
         self.attempts = 0
 
+    def __setattr__(self, name, value):
+        if name == "hostname" and "_" in value:
+            raise ValueError("invalid hostname")
+        super().__setattr__(name, value)
+
     def connect(self, ssid, password=b""):
         self.attempts += 1
+        self.watchdog.blocked_for(8)
         if 0 < len(password) < 8:
             raise ValueError("password length must be 8-64")
         if self.error is not None:
             raise self.error
         self.connected = True
+        self.connected_to = (ssid, password)
+
+
+class WatchDog:
+    """The watchdog of a Raspberry Pi Pico. A reset raises an error that nothing catches."""
+
+    def __init__(self):
+        self.timeout = 0
+        self.mode = None
+        self.feeds = 0
+
+    def __setattr__(self, name, value):
+        if name == "timeout" and value > 8:
+            raise ValueError("timeout must be <= 8")
+        super().__setattr__(name, value)
+
+    def feed(self):
+        self.feeds += 1
+
+    def blocked_for(self, seconds):
+        if self.mode is not None and seconds >= self.timeout:
+            raise SystemExit("the watchdog reset the board")
 
 
 class Stop(Exception):
@@ -93,7 +123,9 @@ class Board:
 
     def __init__(self, settings):
         self.settings = settings
+        self.watchdog = WatchDog()
         self.radio = Radio()
+        self.radio.watchdog = self.watchdog
         self.time = FakeTime()
         self.utc = self.time.mktime((2026, 1, 15, 12, 0, 0, 0, 0, -1))
         self.ntp_error = None  # raised when fetching the time, when set
@@ -119,6 +151,7 @@ class Board:
 
             @property
             def datetime(self):
+                board.watchdog.blocked_for(40)  # four servers that cannot be looked up
                 if not board.radio.connected:
                     raise OSError("NTP: could not resolve any server")
                 if board.ntp_error is not None:
@@ -132,6 +165,7 @@ class Board:
 
         class UDPClient:
             def __init__(self, pool, ip, port, tag, hostname, include_timestamp):
+                board.watchdog.blocked_for(10)
                 if not ip.replace(".", "").isdigit() and not board.radio.connected:
                     raise OSError(-2, "Name or service not known")
                 self.include_timestamp = include_timestamp
@@ -153,6 +187,8 @@ class Board:
             "socketpool": Module(SocketPool=lambda radio: "pool"),
             "adafruit_ntp": Module(NTP=NTP),
             "usyslog": Module(UDPClient=UDPClient),
+            "microcontroller": Module(watchdog=self.watchdog),
+            "watchdog": Module(WatchDogMode=Module(RESET="reset")),
         }
 
 
