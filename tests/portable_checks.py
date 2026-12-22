@@ -39,6 +39,124 @@ def check_clock_is_set_to_local_time():
     assert synced(PACIFIC, 2026, 7, 1, 3, 0)[1] == (2026, 6, 30, 20, 0)
 
 
+def check_time_syncs_without_dst():
+    settings = dict(PACIFIC, DST_ENABLED="FALSE")
+    assert synced(settings, 2026, 7, 1, 12, 0)[1] == (2026, 7, 1, 4, 0)
+
+
+def check_ntp_without_wifi_is_skipped_with_a_message():
+    template = Template(**dict(PACIFIC, WIFI_ENABLED="FALSE"))
+    assert template.run(template.ntp_time_sync_task) == []
+    assert "needs Wi-Fi" in template.board.printed[0], template.board.printed
+
+
+def check_failed_sync_is_retried_soon():
+    template = Template(**PACIFIC)
+    template.board.radio.connected = True
+    template.board.ntp_error = OSError(116, "ETIMEDOUT")
+    assert template.run(template.ntp_time_sync_task, sleeps=2) == [60, 60]
+    assert not template.time_synced
+
+
+def check_sync_waits_for_wifi():
+    template = Template(**PACIFIC)
+    assert template.run(template.ntp_time_sync_task, sleeps=2) == [5, 5]
+    assert template.board.printed[-1] == "NTP: Client initialized.", template.board.printed
+
+
+def check_dst_starts_and_ends_on_time():
+    # 2:00 standard time on 8 March 2026, and 2:00 daylight time on 1 November 2026.
+    assert synced(PACIFIC, 2026, 3, 8, 9, 59)[1] == (2026, 3, 8, 1, 59)
+    assert synced(PACIFIC, 2026, 3, 8, 10, 0)[1] == (2026, 3, 8, 3, 0)
+    assert synced(PACIFIC, 2026, 11, 1, 8, 59)[1] == (2026, 11, 1, 1, 59)
+    assert synced(PACIFIC, 2026, 11, 1, 9, 0)[1] == (2026, 11, 1, 1, 0)
+
+
+def check_static_dst_in_the_southern_hemisphere():
+    sydney = dict(PACIFIC, NTP_OFFSET="10", DST_MODE="static")
+    sydney.update(DST_START="10-04 02:00", DST_END="04-05 03:00")
+    assert synced(sydney, 2026, 1, 15, 12, 0)[1] == (2026, 1, 15, 23, 0)
+    assert synced(sydney, 2026, 4, 4, 15, 59)[1] == (2026, 4, 5, 2, 59)
+    assert synced(sydney, 2026, 4, 4, 16, 0)[1] == (2026, 4, 5, 2, 0)
+    assert synced(sydney, 2026, 7, 1, 12, 0)[1] == (2026, 7, 1, 22, 0)
+    assert synced(sydney, 2026, 10, 3, 16, 0)[1] == (2026, 10, 4, 3, 0)
+
+
+def check_clock_changes_on_time_between_syncs():
+    template, _ = synced(PACIFIC, 2026, 3, 8, 9, 30)
+    assert template.board.sleeps == [1800]  # until the change, not the full hour
+    template.run(template.ntp_time_sync_task)
+    assert template.board.time.rtc - 3600 == template.time.mktime((2026, 3, 8, 3, 0, 0, 0, 0, -1))
+    assert template.board.sleeps == [1800, 3600]
+
+
+def check_fractional_time_zones():
+    settings = dict(PACIFIC, DST_ENABLED="FALSE")
+    assert synced(dict(settings, NTP_OFFSET="5.5"), 2026, 1, 1, 20, 0)[1] == (2026, 1, 2, 1, 30)
+    assert synced(dict(settings, NTP_OFFSET="5.75"), 2026, 1, 1, 0, 0)[1] == (2026, 1, 1, 5, 45)
+    assert synced(dict(settings, NTP_OFFSET="-3.5"), 2026, 1, 1, 0, 0)[1] == (2025, 12, 31, 20, 30)
+
+
+def check_blank_settings_use_the_defaults():
+    names = ("WIFI_ENABLED", "SYSLOG_PORT", "NTP_OFFSET", "NTP_SYNC_INTERVAL", "DST_MODE")
+    names += ("DST_OFFSET", "DST_START", "DST_END", "SYSLOG_TIMESTAMP_ENABLED")
+    blank = Template(**{name: "" for name in names})
+    missing = Template()
+    for name in names:
+        assert getattr(blank.Config, name) == getattr(missing.Config, name), name
+    assert blank.board.printed == missing.board.printed == []
+
+
+def check_unquoted_settings():
+    # CircuitPython 9 and 10 return int for these; 11 returns text.
+    for one in (1, "1", "true", "TRUE", " True "):
+        assert Template(MEMORY_MONITORING=one).Config.MEMORY_MONITORING is True, one
+    assert Template(NTP_OFFSET=-5).Config.NTP_OFFSET == -5
+
+
+def check_invalid_settings_warn_and_use_the_default():
+    bad = {
+        "NTP_OFFSET": ("five", -8),
+        "DST_OFFSET": ("nan", 1),
+        "SYSLOG_PORT": ("70000", 514),
+        "NTP_SYNC_INTERVAL": ("0", 3600),
+        "MEMORY_MONITORING": ("maybe", False),
+        "DST_MODE": ("europe", "dynamic"),
+        "DST_START": ("March 14", (3, 14, 2, 0)),
+        "DST_END": ("13-01 02:00", (11, 7, 2, 0)),
+    }
+    for name in bad:
+        value, default = bad[name]
+        template = Template(**{name: value})
+        assert getattr(template.Config, name) == default, name
+        printed = template.board.printed
+        assert len(printed) == 1 and name in printed[0], printed
+
+
+def check_settings_that_cannot_be_read():
+    # CircuitPython 9 raises ValueError for a value such as: NTP_OFFSET = 5.5
+    import fakes
+
+    class Unreadable(dict):
+        def get(self, name, default=None):
+            if name == "NTP_OFFSET":
+                raise ValueError("invalid syntax for integer")
+            return default
+
+    real = fakes.Board.__init__
+
+    def init(board, settings):
+        real(board, Unreadable())
+
+    fakes.Board.__init__ = init
+    try:
+        template = Template()
+    finally:
+        fakes.Board.__init__ = real
+    assert template.Config.NTP_OFFSET == -8
+    assert "NTP_OFFSET cannot be read" in template.board.printed[0]
+
+
 CHECKS = [(name, item) for name, item in sorted(globals().items()) if name.startswith("check_")]
 
 if __name__ == "__main__":

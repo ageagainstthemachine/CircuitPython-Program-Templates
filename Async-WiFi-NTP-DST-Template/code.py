@@ -19,44 +19,110 @@ import rtc           # For the internal RTC
 import time          # Ensure time functions are available
 
 ################################################################################
+#  Reading Settings
+################################################################################
+# These helpers accept a value with or without quotes. An invalid value is replaced by
+# its default, with a warning on the console, so that a typo cannot stop the program.
+
+def setting_warning(name, problem, default):
+    """Prints a warning. Always shown, because logging is not set up yet."""
+    print("settings.toml: " + name + " " + problem + ", using " + repr(default))
+
+def get_text(name, default=""):
+    """Returns a setting as text, or the default if it is missing or blank."""
+    try:
+        value = os.getenv(name)
+    except ValueError: # CircuitPython 9 raises this for a value it cannot read
+        setting_warning(name, "cannot be read", default)
+        return default
+    if value is None or value == "":
+        return default
+    return str(value) # CircuitPython 9 and 10 return unquoted numbers as int
+
+def get_flag(name, default=False):
+    """Returns a setting as True or False."""
+    value = get_text(name).strip().lower()
+    if value in ("true", "1", "yes", "on"):
+        return True
+    if value in ("false", "0", "no", "off"):
+        return False
+    if value:
+        setting_warning(name, "should be TRUE or FALSE", default)
+    return default
+
+def get_number(name, default, minimum=None, maximum=None, whole=True):
+    """Returns a setting as a number. Fractions such as 5.5 are accepted if whole is False."""
+    text = get_text(name).strip()
+    if not text:
+        return default
+    try:
+        value = int(text)
+    except ValueError:
+        try:
+            value = None if whole else float(text)
+        except ValueError:
+            value = None
+    # "not (a <= b)" rather than "a > b", so that the float "nan" is rejected too
+    if (value is None or (minimum is not None and not minimum <= value)
+            or (maximum is not None and not value <= maximum)):
+        setting_warning(name, "is not a valid number", default)
+        return default
+    return value
+
+def get_date(name, default):
+    """Returns a "MM-DD HH:MM" setting as a tuple: (month, day, hour, minute)."""
+    for text in (get_text(name, default), default):
+        try:
+            month_day, hour_minute = text.strip().split(" ")
+            month, day = [int(part) for part in month_day.split("-")]
+            hour, minute = [int(part) for part in hour_minute.split(":")]
+            if 1 <= month <= 12 and 1 <= day <= 31 and 0 <= hour <= 23 and 0 <= minute <= 59:
+                return (month, day, hour, minute)
+        except ValueError:
+            pass
+        setting_warning(name, "should look like " + repr(default), default)
+
+################################################################################
 #  Configuration Class
 ################################################################################
 class Config:
     """
-    The Config class reads environment variables from settings.toml and stores them
-    as class attributes for easy access throughout the program.
+    The Config class reads settings from settings.toml and stores them as class
+    attributes for easy access throughout the program.
     """
 
-    # Network & Logging Flags (convert strings to booleans)
-    WIFI_ENABLED = os.getenv("WIFI_ENABLED", "false").lower() == "true" # Enable or disable Wi-Fi (disabled by default if unset)
-    NTP_ENABLED = os.getenv("NTP_ENABLED", "false").lower() == "true" # Enable or disable NTP support (disabled by default if unset)
-    SYSLOG_SERVER_ENABLED = os.getenv("SYSLOG_SERVER_ENABLED", "false").lower() == "true" # Enable or disable syslog (disabled by default if unset)
-    MEMORY_MONITORING = os.getenv("MEMORY_MONITORING", "false").lower() == "true" # Enable or disable memory monitoring (disabled by default if unset)
-    CONSOLE_LOG_ENABLED = os.getenv("CONSOLE_LOG_ENABLED", "false").lower() == "true" # Enable or disable console logging (disabled by default if unset)
-    DEVICE_HOSTNAME = os.getenv("DEVICE_HOSTNAME", "") # Device hostname (currently only used for syslog functionality, but possibly more in the future)
+    # Network & Logging Flags (on or off)
+    WIFI_ENABLED = get_flag("WIFI_ENABLED") # Enable or disable Wi-Fi (disabled by default if unset)
+    NTP_ENABLED = get_flag("NTP_ENABLED") # Enable or disable NTP support (disabled by default if unset)
+    SYSLOG_SERVER_ENABLED = get_flag("SYSLOG_SERVER_ENABLED") # Enable or disable syslog (disabled by default if unset)
+    MEMORY_MONITORING = get_flag("MEMORY_MONITORING") # Enable or disable memory monitoring (disabled by default if unset)
+    CONSOLE_LOG_ENABLED = get_flag("CONSOLE_LOG_ENABLED") # Enable or disable console logging (disabled by default if unset)
+    DEVICE_HOSTNAME = get_text("DEVICE_HOSTNAME") # Device hostname (currently only used for syslog functionality, but possibly more in the future)
 
     # WiFi Configuration: SSID and PSK for connecting to a Wi-Fi network
-    SSID = os.getenv("SSID", "") # SSID (network name)
-    PSK = os.getenv("PSK", "") # PSK (pre-shared key AKA password)
+    SSID = get_text("SSID") # SSID (network name)
+    PSK = get_text("PSK") # PSK (pre-shared key AKA password)
 
     # Syslog Configuration: Remote server details for syslog logging (if used) - Note: Only usyslog-circuitpython is currently supported by this framework
-    SYSLOG_SERVER = os.getenv("SYSLOG_SERVER", "") # Syslog server target (URL or IP)
-    SYSLOG_PORT = int(os.getenv("SYSLOG_PORT", 514)) # Syslog server port
-    SYSLOG_TIMESTAMP_ENABLED = os.getenv("SYSLOG_TIMESTAMP_ENABLED", "true").lower() == "true" # Syslog timestamp enabled
+    SYSLOG_SERVER = get_text("SYSLOG_SERVER") # Syslog server target (URL or IP)
+    SYSLOG_PORT = get_number("SYSLOG_PORT", 514, 1, 65535) # Syslog server port
+    SYSLOG_TIMESTAMP_ENABLED = get_flag("SYSLOG_TIMESTAMP_ENABLED", True) # Syslog timestamp enabled
 
     # NTP Configuration: Parameters to synchronize time from an NTP server
-    DEFAULT_NTP_OFFSET = -8 # Default timezone offset (in hours)
-    DEFAULT_NTP_SYNC_INTERVAL = 3600 # Default NTP sync interval (in seconds) to resync time
-    NTP_OFFSET = int(os.getenv("NTP_OFFSET", DEFAULT_NTP_OFFSET))    # Timezone offset (in hours)
-    NTP_SYNC_INTERVAL = int(os.getenv("NTP_SYNC_INTERVAL", DEFAULT_NTP_SYNC_INTERVAL))  # NTP sync interval (in seconds) to resync time
-    NTP_SERVER = os.getenv("NTP_SERVER", "")  # NTP server address - if empty, the NTP library default is used
+    NTP_OFFSET = get_number("NTP_OFFSET", -8, -24, 24, whole=False) # Timezone offset from UTC (in hours, such as -8 or 5.5)
+    NTP_SYNC_INTERVAL = get_number("NTP_SYNC_INTERVAL", 3600, 1) # How often to sync the time (in seconds)
+    NTP_RETRY_INTERVAL = get_number("NTP_RETRY_INTERVAL", 60, 1) # How long to wait after a failed sync (in seconds)
+    NTP_SERVER = get_text("NTP_SERVER")  # NTP server address - if empty, the NTP library default is used
 
     # DST (Daylight Savings Time) Configuration: Controls how DST adjustments are applied
-    DST_ENABLED = os.getenv("DST_ENABLED", "false").lower() == "true"
-    DST_MODE = os.getenv("DST_MODE", "dynamic")  # "dynamic" uses computed boundaries (US); "static" uses provided dates (non-US)
-    DST_OFFSET = int(os.getenv("DST_OFFSET", 1))   # Additional offset during DST (typically +1 hour)
-    DST_START = os.getenv("DST_START", "03-14 02:00")  # Static DST start time (used if DST_MODE is "static")
-    DST_END = os.getenv("DST_END", "11-07 02:00")    # Static DST end time (used if DST_MODE is "static")
+    DST_ENABLED = get_flag("DST_ENABLED")
+    DST_MODE = get_text("DST_MODE", "dynamic").strip().lower() # "dynamic" uses computed boundaries (US); "static" uses provided dates (non-US)
+    if DST_MODE not in ("dynamic", "static"):
+        setting_warning("DST_MODE", "should be dynamic or static", "dynamic")
+        DST_MODE = "dynamic"
+    DST_OFFSET = get_number("DST_OFFSET", 1, -24, 24, whole=False) # Additional offset during DST (typically +1 hour)
+    DST_START = get_date("DST_START", "03-14 02:00") # Static DST start time (used if DST_MODE is "static")
+    DST_END = get_date("DST_END", "11-07 02:00") # Static DST end time (used if DST_MODE is "static")
 
 ################################################################################
 #  Logging & Memory Monitoring Setup
@@ -163,108 +229,62 @@ else:
 # Global flag to track if time synchronization was successful
 time_synced = False
 
-# Check if DST adjustments are enabled in the configuration
-if Config.DST_ENABLED:
+def nth_weekday(year, month, weekday_target, n):
+    """
+    Computes the day number (date) of the nth occurrence of a specified weekday in a month.
+    For example, to find the second Sunday in March (weekday_target=6, n=2).
+    Weekdays run from 0 (Monday) to 6 (Sunday).
+    """
+    first = time.localtime(time.mktime((year, month, 1, 0, 0, 0, 0, 0, -1))).tm_wday
+    return 1 + (weekday_target - first) % 7 + 7 * (n - 1)
 
-    def adjust_utc_time(utc_time, offset):
-        """
-        Adjusts a given UTC time (struct_time) by a specified offset (in hours).
-        This function creates a new time tuple with the hour modified by the offset,
-        then uses mktime() and localtime() to correctly normalize the time (handling day rollovers, etc.).
-        """
-        adjusted = (
-            utc_time.tm_year,
-            utc_time.tm_mon,
-            utc_time.tm_mday,
-            utc_time.tm_hour + offset,  # Apply the hour offset here
-            utc_time.tm_min,
-            utc_time.tm_sec,
-            utc_time.tm_wday,
-            utc_time.tm_yday,
-            utc_time.tm_isdst
-        )
-        # mktime converts the tuple to seconds since the epoch; localtime converts back to a normalized struct_time
-        return time.localtime(time.mktime(adjusted))
+def get_dst_bounds(year):
+    """
+    Returns when DST starts and ends in the given year, in seconds of local standard time.
 
-    def weekday(year, month, day):
-        """
-        Returns the weekday (0=Monday, 6=Sunday) for a given date.
-        Uses mktime and localtime to compute the weekday.
-        """
-        return time.localtime(time.mktime((year, month, day, 0, 0, 0, 0, 0, -1))).tm_wday
+    In "dynamic" mode these follow the U.S. rules:
+      - DST starts on the second Sunday in March at 2:00 AM.
+      - DST ends on the first Sunday in November at 2:00 AM.
+    In "static" mode they come from DST_START and DST_END.
+    """
+    if Config.DST_MODE == "dynamic":
+        start = (3, nth_weekday(year, 3, 6, 2), 2, 0)
+        end = (11, nth_weekday(year, 11, 6, 1), 2, 0)
+    else:
+        start = Config.DST_START
+        end = Config.DST_END
+    start_seconds = time.mktime((year,) + start + (0, 0, 0, -1))
+    end_seconds = time.mktime((year,) + end + (0, 0, 0, -1))
+    # Clocks show daylight time when DST ends, so convert that moment to standard time
+    return start_seconds, end_seconds - int(Config.DST_OFFSET * 3600)
 
-    def nth_weekday(year, month, weekday_target, n):
-        """
-        Computes the day number (date) of the nth occurrence of a specified weekday in a month.
-        For example, to find the second Sunday in March (weekday_target=6, n=2).
-        """
-        count = 0
-        for day in range(1, 32):  # Loop through possible days (1 to 31)
-            try:
-                if weekday(year, month, day) == weekday_target:
-                    count += 1
-                    if count == n:
-                        return day
-            except Exception:
-                break  # Break the loop if an invalid date is reached
-        return None
-
-    def get_dynamic_dst_bounds(year):
-        """
-        Calculates DST boundaries dynamically based on U.S. rules:
-          - DST starts on the second Sunday in March at 2:00 AM.
-          - DST ends on the first Sunday in November at 2:00 AM.
-        Returns a tuple of two struct_time objects representing the start and end times.
-        """
-        dst_start_day = nth_weekday(year, 3, 6, 2)  # Second Sunday in March (weekday 6 = Sunday)
-        dst_end_day   = nth_weekday(year, 11, 6, 1)  # First Sunday in November
-
-        # Create tuples representing the DST start and end times
-        dst_start_tuple = (year, 3, dst_start_day, 2, 0, 0, 0, 0, -1)
-        dst_end_tuple   = (year, 11, dst_end_day, 2, 0, 0, 0, 0, -1)
-        # Normalize these times to ensure correctness
-        dst_start = time.localtime(time.mktime(dst_start_tuple))
-        dst_end   = time.localtime(time.mktime(dst_end_tuple))
-        return dst_start, dst_end
-
-    def parse_static_dst_time(dst_str, year):
-        """
-        Parses a DST time string in the format 'MM-DD HH:MM' and returns a tuple
-        representing that time for a specific year.
-        This is used when DST_MODE is set to "static".
-        """
-        month_day, hm = dst_str.split(" ")
-        month, day = map(int, month_day.split("-"))
-        hour, minute = map(int, hm.split(":"))
-        return (year, month, day, hour, minute, 0, 0, 0, -1)
-
-    def is_dst(utc_time):
-        """
-        Determines whether Daylight Savings Time (DST) is in effect.
-        It converts the provided UTC time to local standard time by applying the base NTP_OFFSET,
-        then checks whether that local time falls within the DST period, either computed dynamically
-        or parsed from static configuration values.
-        """
-        # Convert raw UTC to local standard time using the base offset from Config
-        local_standard = adjust_utc_time(utc_time, Config.NTP_OFFSET)
-        year = local_standard.tm_year
-
-        # Choose DST calculation method based on the DST_MODE setting
-        if Config.DST_MODE.lower() == "dynamic":
-            dst_start, dst_end = get_dynamic_dst_bounds(year)
-        else:
-            # Parse static DST start and end times from configuration
-            dst_start = time.localtime(time.mktime(parse_static_dst_time(Config.DST_START, year)))
-            dst_end   = time.localtime(time.mktime(parse_static_dst_time(Config.DST_END, year)))
-        # Return True if the current local standard time is within the DST period
-        return dst_start <= local_standard < dst_end
-else:
-    # If DST adjustments are disabled, this function always returns False
-    def is_dst(utc_time):
+def is_dst(standard):
+    """
+    Determines whether Daylight Saving Time (DST) is in effect.
+    Takes the local standard time (without DST) in seconds.
+    """
+    if not Config.DST_ENABLED:
         return False
+    start, end = get_dst_bounds(time.localtime(standard).tm_year)
+    if start < end:
+        return start <= standard < end
+    # Southern hemisphere: DST runs from late in one year to early in the next
+    return standard >= start or standard < end
 
-# Set up the NTP section only if NTP is enabled in the configuration
-if Config.NTP_ENABLED:
+def seconds_until_next_sync(standard):
+    """
+    Returns how long to wait for the next sync: NTP_SYNC_INTERVAL, or less if DST
+    starts or ends before then, so that the clock changes on time.
+    """
+    wait = Config.NTP_SYNC_INTERVAL
+    if Config.DST_ENABLED:
+        for change in get_dst_bounds(time.localtime(standard).tm_year):
+            if standard < change:
+                wait = min(wait, change - standard)
+    return wait
+
+# Set up the NTP section only if NTP is enabled in the configuration. It needs Wi-Fi.
+if Config.NTP_ENABLED and Config.WIFI_ENABLED:
     import adafruit_ntp   # Library to handle NTP synchronization
 
     async def ntp_time_sync_task():
@@ -292,40 +312,32 @@ if Config.NTP_ENABLED:
 
         # Enter a loop to periodically sync time.
         while True:
+            # Without a connection, a sync can only fail. Check again shortly.
+            if not wifi.radio.connected:
+                await asyncio.sleep(5)
+                continue
+
+            wait = Config.NTP_RETRY_INTERVAL # Used if this sync fails
             try:
                 structured_log("NTP: Fetching time...", tag="ntp_sync")
-                # Retrieve raw UTC time from the NTP server
-                utc_time = ntp.datetime
+                # Retrieve raw UTC time from the NTP server, in seconds
+                utc = time.mktime(ntp.datetime)
 
-                # Check for valid time data
-                if utc_time is None or None in [utc_time.tm_year, utc_time.tm_mon, utc_time.tm_mday,
-                                                 utc_time.tm_hour, utc_time.tm_min, utc_time.tm_sec]:
-                    structured_log("NTP: Invalid response received: " + str(utc_time), tag="ntp_sync")
-                else:
-                    # Start with the base timezone offset
-                    effective_offset = Config.NTP_OFFSET
-                    # Add the DST offset if DST is determined to be active
-                    if is_dst(utc_time):
-                        effective_offset += Config.DST_OFFSET
+                # Apply the base timezone offset, then the DST offset if DST is active
+                standard = utc + int(Config.NTP_OFFSET * 3600)
+                effective_offset = Config.NTP_OFFSET
+                if is_dst(standard):
+                    effective_offset += Config.DST_OFFSET
+                local_time = time.localtime(utc + int(effective_offset * 3600))
 
-                    # Adjust the raw UTC time by the effective offset to obtain local time
-                    local_time = adjust_utc_time(utc_time, effective_offset)
+                # Set the RTC so time.localtime() is actually correct
+                r.datetime = local_time
+                time_synced = True
+                wait = seconds_until_next_sync(standard)
 
-                    # Format the local time as a string using .format() for compatibility
-                    formatted_time = "{}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}".format(
-                        local_time.tm_year,
-                        local_time.tm_mon,
-                        local_time.tm_mday,
-                        local_time.tm_hour,
-                        local_time.tm_min,
-                        local_time.tm_sec
-                    )
-                    # Log the synchronized local time and the effective offset used
-                    structured_log("NTP: Time synced successfully: " + formatted_time + " (UTC offset: " + str(effective_offset) + ")", tag="ntp_sync")
-                    # Set time_synced to true since it was successful
-                    time_synced = True
-                    # Set the RTC so time.localtime() is actually correct
-                    r.datetime = local_time  # local_time is a time.struct_time
+                # Log the synchronized local time and the effective offset used
+                formatted_time = "{}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}".format(*local_time[:6])
+                structured_log("NTP: Time synced successfully: " + formatted_time + " (UTC offset: " + str(effective_offset) + ")", tag="ntp_sync")
 
             except Exception as e:
                 # Log any errors encountered during time synchronization
@@ -333,9 +345,12 @@ if Config.NTP_ENABLED:
 
             # Monitor and log memory usage after each sync attempt
             monitor_memory("After NTP sync")
-            # Wait for the configured sync interval before trying again
-            await asyncio.sleep(Config.NTP_SYNC_INTERVAL)
+            # Wait before syncing again
+            await asyncio.sleep(wait)
 else:
+    if Config.NTP_ENABLED:
+        structured_log("NTP: Skipped, because it needs Wi-Fi and WIFI_ENABLED is off.", tag="ntp_sync")
+
     # Define a placeholder function if NTP is disabled
     async def ntp_time_sync_task():
         """Placeholder function when NTP is disabled to avoid syntax errors."""
